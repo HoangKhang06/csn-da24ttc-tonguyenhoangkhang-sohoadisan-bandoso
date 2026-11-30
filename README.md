@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Nền tảng số hóa di sản văn hóa Vĩnh Long
 
 Dự án hợp nhất từ bộ khung Docker `Di san.zip` và giao diện/thiết kế `Do_an_CSN(1).zip`.
@@ -67,3 +68,6 @@ Trang chủ mới có tìm kiếm/lọc, bản đồ chọn điểm để zoom g
 - Thư viện ảnh/video được thu gọn thành các mục Tất cả, Ảnh, Video; danh sách mở trong cửa sổ thư viện.
 - Tính năng chỉ đường hiện dùng tuyến ô tô tham khảo; cần kết nối Internet và cấp quyền GPS trên localhost hoặc HTTPS. Dịch vụ OSRM công cộng có thể giới hạn lưu lượng hoặc tạm thời không phản hồi.
 - Video được nhận diện từ `TU_LIEU_DI_SAN.LoaiTuLieu` có chữ `video` hoặc đường dẫn có đuôi `.mp4`, `.webm`, `.ogg`. Liên kết video ngoài được mở ở tab mới.
+=======
+# csn-da24ttc-tonguyenhoangkhang-sohaodisan-bandoso
+>>>>>>> 2d26e7e4abe439b7d2d89a8fe5ceea3a56ec9393
