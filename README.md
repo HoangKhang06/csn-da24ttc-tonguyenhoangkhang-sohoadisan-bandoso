@@ -1,73 +1,130 @@
-<<<<<<< HEAD
-# Nền tảng số hóa di sản văn hóa Vĩnh Long
+# Nền tảng số hóa di sản văn hóa tích hợp bản đồ số (Di sản Vĩnh Long)
 
-Dự án hợp nhất từ bộ khung Docker `Di san.zip` và giao diện/thiết kế `Do_an_CSN(1).zip`.
+Đồ án Cơ sở ngành — Trường Đại học Trà Vinh.  
+Hệ thống web hỗ trợ số hóa, tra cứu, quản lý thông tin di sản văn hóa, sự kiện/lễ hội tại tỉnh Vĩnh Long và tích hợp bản đồ số trực quan (Leaflet/OpenStreetMap & định tuyến OSRM).
 
-## Chạy bằng Docker
-1. Cài và mở Docker Desktop.
-2. Giải nén thư mục dự án.
-3. Mở terminal tại thư mục có `compose.yaml`.
-4. Chạy `docker compose up -d --build`.
-5. Mở `http://localhost:8080`.
-6. Trang quản trị thử nghiệm: `http://localhost:8080/admin.php`.
+---
 
-## Dừng
-`docker compose down`
+## 1. Thông tin tác giả & liên hệ
+* **Sinh viên thực hiện:** Tô Nguyễn Hoàng Khang
+* **MSSV:** 110124091
+* **Lớp:** DA24TTC
+* **Email:** khangto1710@gmail.com
+* **Số điện thoại:** (Điền số điện thoại của bạn vào đây)
+* **GitHub Repository:** `csn-da24ttc-tonguyenhoangkhang-sohoadisan-bandoso`
 
-## Lưu ý database
-- MySQL chạy trong container `db`, database `disan`.
-- Cấu trúc bảng được khởi tạo lần đầu từ `database/init.sql`.
-- MySQL chỉ tự chạy file init khi volume dữ liệu còn mới. Nếu đã chạy trước đó và muốn tạo lại database từ đầu (sẽ xóa dữ liệu volume), dùng `docker compose down -v` rồi `docker compose up -d --build`.
-- Không chạy lệnh xóa volume nếu có dữ liệu cần giữ.
+---
 
-## Chức năng đã có trong bản khởi đầu nâng cấp
-- Trang công khai lấy dữ liệu công bố từ MySQL.
-- Tìm kiếm theo từ khóa, lọc loại hình.
-- Bản đồ Leaflet/OpenStreetMap hiển thị marker từ tọa độ database.
-- Trang chi tiết di sản, hình ảnh, tư liệu, sự kiện, nguồn tham khảo.
-- Trang quản trị thử nghiệm: thêm/sửa/xóa hồ sơ, chọn khu vực/loại hình, trạng thái công bố.
+## 2. Cấu trúc thư mục dự án
 
-## Cần hoàn thiện trước khi dùng thật
-- Bảo vệ trang quản trị bằng đăng nhập, phân quyền và CSRF.
-- Hoàn thiện CRUD riêng cho hình ảnh, tư liệu, nguồn tham khảo, sự kiện.
-- Kiểm tra, bổ sung chính xác các cột theo ERD đã được giảng viên duyệt.
-- Thay dữ liệu mẫu bằng dữ liệu có nguồn xác minh.
-- Bổ sung kiểm thử, sao lưu và chính sách bảo mật.
+```text
+Di_san_Vinh_Long/
+├── README.md                          # Hướng dẫn cài đặt, thông tin đồ án và liên hệ
+├── compose.yaml                       # Cấu hình Docker Compose chạy nhanh ở thư mục gốc
+├── docker/                            # Tập tin triển khai ứng dụng bằng Docker
+│   ├── docker-compose.yml
+│   └── dockerfile
+├── setup/                             # Tập tin cài đặt CSDL và dữ liệu mẫu (.sql)
+│   ├── init.sql                       # Khởi tạo cấu trúc bảng chính
+│   ├── seed_124_xa_phuong_vinh_long.sql
+│   ├── migration_chu_ky_su_kien.sql
+│   ├── migration_dong_bo_csdl.sql
+│   ├── migration_mau_su_kien.sql
+│   ├── migration_su_kien_doc_lap.sql
+│   └── migration_tai_khoan_yeu_thich.sql
+├── src/                               # Mã nguồn chính của hệ thống
+│   ├── app/
+│   │   ├── config.php                 # Cấu hình kết nối CSDL
+│   │   └── event_helpers.php          # Hàm xử lý sự kiện
+│   └── public/                        # Giao diện người dùng & quản trị (Web Root)
+│       ├── index.php                  # Trang chủ & bản đồ số
+│       ├── detail.php                 # Trang chi tiết di sản & chỉ đường
+│       ├── events.php                 # Trang sự kiện / lễ hội
+│       ├── favorites.php              # Danh sách di sản yêu thích
+│       ├── favorite_action.php        # Xử lý thêm/xóa yêu thích
+│       ├── login.php                  # Đăng nhập dùng chung (Admin & User)
+│       ├── register.php               # Đăng ký tài khoản người dùng
+│       ├── logout.php                 # Đăng xuất người dùng
+│       ├── admin.php                  # Trang quản trị hồ sơ di sản
+│       ├── admin_catalog.php          # Quản lý danh mục khu vực/loại hình
+│       ├── admin_events.php           # Quản lý sự kiện
+│       ├── admin_login.php / admin_logout.php
+│       ├── setup_admin.php            # Khởi tạo tài khoản quản trị lần đầu
+│       └── assets/                    # CSS và hình ảnh di sản (assets/images/)
+├── progress-report/                   # Báo cáo tiến độ hàng tuần (bắt buộc)
+└── thesis/                            # Tài liệu báo cáo đồ án (bắt buộc)
+    ├── doc/
+    │   └── 110124091-bccsn-xdntshdsvhthbds-final.docx
+    ├── pdf/
+    ├── html/
+    ├── abs/                           # Slide thuyết trình, video demo
+    └── refs/                          # Tài liệu tham khảo
+```
 
-## Tài khoản và mật khẩu
-Bản này chưa tạo tài khoản đăng nhập quản trị. Trang `admin.php` hiện chỉ là màn hình quản trị dùng cho môi trường phát triển cục bộ. Không đưa lên máy chủ công khai trước khi bổ sung xác thực và bảo vệ.
+---
 
-## Nâng cấp metadata hình ảnh và nguồn tham khảo
+## 3. Công nghệ sử dụng
+* **Backend:** PHP 8.2
+* **Cơ sở dữ liệu:** MySQL 8.0 / 8.4 (Tên CSDL: `disan`)
+* **Web Server:** Apache (XAMPP hoặc Docker container)
+* **Frontend:** HTML, CSS (`src/public/assets/style.css`), JavaScript
+* **Bản đồ & định tuyến:** Leaflet, OpenStreetMap, OSRM
 
-Trước khi dùng phần quản lý nguồn ảnh mới, sao lưu database hiện tại trong phpMyAdmin (Export), sau đó chọn database `disan` > Import và chạy file `database/migration_nguon_hinh_anh.sql`. Migration bổ sung người chụp, ngày chụp, ghi chú quyền sử dụng và liên kết hình ảnh với nguồn tham khảo. Không chạy lặp lại file migration vì các cột/khóa đã tồn tại sẽ báo lỗi.
+---
 
-Trang chủ mới có tìm kiếm/lọc, bản đồ chọn điểm để zoom gần, nút xem chi tiết/chỉ đường, định vị GPS và tìm di sản gần theo bán kính Haversine. GPS chỉ hoạt động khi người dùng cấp quyền trình duyệt và trang chạy trên localhost hoặc HTTPS.
+## 4. Chức năng đã hoàn thiện
+* **Trang chủ & Bản đồ số (`index.php`):**
+  * Tìm kiếm theo từ khóa, lọc theo loại hình di sản.
+  * Định vị GPS và tìm di sản gần theo bán kính Haversine *(GPS chỉ hoạt động khi người dùng cấp quyền trình duyệt và chạy trên `localhost` hoặc `HTTPS`)*.
+  * Bản đồ Leaflet/OpenStreetMap hiển thị marker có biểu tượng theo loại hình; khi chọn địa điểm, marker chuyển sang màu đỏ.
+  * Thanh tìm kiếm, bộ lọc, GPS, yêu thích và liên kết tài khoản nằm gọn trên cùng một thanh đầu trang.
+* **Trang chi tiết di sản (`detail.php`):**
+  * Thanh điều hướng nhanh đến các mục: **Tổng quan**, **Ảnh & video**, **Bản đồ & chỉ đường**, **Tư liệu** và **Nguồn tham khảo**.
+  * Tích hợp xem tuyến đường ô tô tham khảo ngay trên website từ vị trí GPS đến di sản bằng Leaflet và dịch vụ định tuyến OSRM (OpenStreetMap). *Cần kết nối Internet; dịch vụ OSRM công cộng có thể giới hạn lưu lượng hoặc tạm thời không phản hồi.*
+  * Thư viện ảnh/video thu gọn thành các mục **Tất cả**, **Ảnh**, **Video** (mở xem trong cửa sổ thư viện; video được nhận diện từ `TU_LIEU_DI_SAN.LoaiTuLieu` có chữ `video` hoặc đuôi `.mp4`, `.webm`, `.ogg`, liên kết ngoài mở ở tab mới).
+  * Gợi ý di sản trong bán kính **5 km** dưới dạng carousel (hiển thị 4 thẻ trên desktop, 2 thẻ trên tablet, 1 thẻ trên mobile).
+* **Tài khoản & Yêu thích:**
+  * Đăng nhập dùng chung tại `login.php` (hệ thống tự động phân quyền: tài khoản quản trị chuyển thẳng vào `admin.php`, tài khoản người dùng chuyển về `index.php`).
+  * Đăng ký tại `register.php`: chỉ chấp nhận email `@gmail.com`, mật khẩu tối thiểu 6 ký tự và ký tự đầu viết hoa.
+  * Lưu và quản lý danh sách di sản yêu thích (`favorites.php`, `favorite_action.php`).
+* **Trang quản trị (`admin.php`, `admin_catalog.php`, `admin_events.php`):**
+  * Thêm/sửa/xóa hồ sơ di sản, chọn khu vực/loại hình, trạng thái công bố và quản lý sự kiện/lễ hội.
 
+---
 
-## Cập nhật tài khoản và yêu thích
-- Không sử dụng `database/migration_nguon_hinh_anh.sql`; file này đã bị loại khỏi bản cập nhật vì cấu trúc ảnh không cần MaNguon.
-- Với database đã có sẵn, chạy `database/migration_tai_khoan_yeu_thich.sql` một lần để tạo bảng NGUOI_DUNG và YEU_THICH_DI_SAN.
-- Tạo tài khoản quản trị đầu tiên tại `setup_admin.php` khi bảng TAI_KHOAN_QUAN_TRI chưa có tài khoản. Sau khi tạo xong, xóa ngay file `src/public/setup_admin.php`.
-- Đăng nhập dùng chung tại `login.php` (hệ thống tự động phân quyền: tài khoản quản trị chuyển thẳng vào `admin.php`, tài khoản người dùng chuyển về `index.php`); người dùng mới đăng ký tại `register.php`.
-- Không chạy lại `init.sql` trên database đang có dữ liệu. Sao lưu database trước khi chạy migration.
+## 5. Hướng dẫn cài đặt và chạy chương trình
 
+### Cách 1: Chạy bằng Docker (Khuyên dùng)
+1. Cài đặt và mở **Docker Desktop**.
+2. Mở Terminal tại thư mục gốc `Di_san_Vinh_Long/` (nơi có `compose.yaml`) và chạy:
+   ```bash
+   docker compose up -d --build
+   ```
+   *(Hoặc chạy cấu hình trong thư mục `docker/`: `docker compose -f docker/docker-compose.yml up -d --build`)*
+3. Chờ container `db` khởi tạo xong — các file `.sql` trong thư mục `setup/` sẽ tự động được nạp vào CSDL `disan`.
+4. Truy cập trên trình duyệt:
+   * **Trang chủ:** `http://localhost:8080` *(hoặc `http://localhost:8088` nếu dùng `docker/docker-compose.yml`)*
+   * **Trang quản trị:** `http://localhost:8080/admin.php`
+   * **phpMyAdmin:** `http://localhost:8081` *(khi dùng `docker/docker-compose.yml`)*
+5. Dừng hệ thống:
+   ```bash
+   docker compose down
+   ```
 
-## Cập nhật tài khoản và giao diện (28/11/2026)
-- Mở `http://localhost/Di_san_Vinh_Long/src/public/setup_admin.php` một lần để thiết lập tài khoản quản trị theo email đã cấu hình trong file. Sau khi thành công, xóa `src/public/setup_admin.php`.
-- Đăng nhập dùng chung tại `login.php` (tự động chuyển vào `admin.php` nếu là tài khoản quản trị hoặc `index.php` nếu là người dùng).
-- Đăng ký chỉ chấp nhận email `@gmail.com`; mật khẩu tối thiểu 6 ký tự và ký tự đầu viết hoa.
-- Thanh tìm kiếm, bộ lọc, GPS, yêu thích và liên kết tài khoản nằm cùng một thanh đầu trang, không cố định khi cuộn.
-- Trang chi tiết chỉ gợi ý di sản trong 5 km; carousel hiển thị 4 thẻ desktop, 2 tablet, 1 mobile và chuyển từng thẻ bằng mũi tên.
+### Cách 2: Chạy bằng XAMPP (Windows)
+1. Copy thư mục `Di_san_Vinh_Long` vào `C:\xampp\htdocs\`.
+2. Mở **XAMPP Control Panel**, nhấn **Start** cho **Apache** và **MySQL**.
+3. Mở **phpMyAdmin** tại `http://localhost/phpmyadmin`:
+   * Tạo mới cơ sở dữ liệu tên **`disan`** (bảng mã `utf8mb4_unicode_ci`).
+   * Vào tab **Import**, nạp file `setup/init.sql` trước, sau đó nạp `setup/seed_124_xa_phuong_vinh_long.sql`.
+   * Với database đã có sẵn dữ liệu cũ, sao lưu (Export) trước rồi mới chạy các file `setup/migration_*.sql` tương ứng (không chạy lặp lại migration).
+4. Kiểm tra lại thông tin kết nối MySQL trong `src/app/config.php` (mặc định XAMPP: host `localhost`, user `root`, mật khẩu để trống).
+5. Truy cập trang web tại: `http://localhost/Di_san_Vinh_Long/src/public/`
 
+---
 
-## Nâng cấp bản đồ và trang chi tiết (30/11/2026)
-- Marker bản đồ hiển thị biểu tượng theo loại hình di sản; khi chọn địa điểm, marker chuyển đỏ.
-- Đã bỏ dòng ghi chú nằm phía trên khu vực bản đồ.
-- Tích hợp xem tuyến đường ngay trên website từ vị trí GPS đến di sản bằng Leaflet và dịch vụ định tuyến OSRM dựa trên dữ liệu OpenStreetMap; không chuyển sang Google Maps.
-- Trang chi tiết có thanh điều hướng đến Tổng quan, Ảnh & video, Bản đồ & chỉ đường, Tư liệu và Nguồn tham khảo.
-- Thư viện ảnh/video được thu gọn thành các mục Tất cả, Ảnh, Video; danh sách mở trong cửa sổ thư viện.
-- Tính năng chỉ đường hiện dùng tuyến ô tô tham khảo; cần kết nối Internet và cấp quyền GPS trên localhost hoặc HTTPS. Dịch vụ OSRM công cộng có thể giới hạn lưu lượng hoặc tạm thời không phản hồi.
-- Video được nhận diện từ `TU_LIEU_DI_SAN.LoaiTuLieu` có chữ `video` hoặc đường dẫn có đuôi `.mp4`, `.webm`, `.ogg`. Liên kết video ngoài được mở ở tab mới.
-=======
-# csn-da24ttc-tonguyenhoangkhang-sohaodisan-bandoso
->>>>>>> 2d26e7e4abe439b7d2d89a8fe5ceea3a56ec9393
+## 6. Lưu ý về Database & Tài khoản quản trị
+* **Database:** MySQL chạy trong container `db`, tên CSDL là `disan`. Cấu trúc bảng được khởi tạo lần đầu từ `setup/init.sql`. MySQL chỉ tự chạy init khi volume dữ liệu còn mới; nếu muốn tạo lại database từ đầu (**sẽ xóa toàn bộ dữ liệu cũ**), dùng `docker compose down -v` rồi `docker compose up -d --build`.
+* **Khởi tạo tài khoản quản trị:** Khi bảng `TAI_KHOAN_QUAN_TRI` chưa có tài khoản, mở `http://localhost/Di_san_Vinh_Long/src/public/setup_admin.php` (hoặc `http://localhost:8080/setup_admin.php` với Docker) một lần để tạo tài khoản quản trị đầu tiên theo email đã cấu hình trong file. **Sau khi tạo xong, nên xóa ngay file `src/public/setup_admin.php`.**
+* **Không sử dụng** file `migration_nguon_hinh_anh.sql` (đã loại bỏ khỏi dự án vì cấu trúc ảnh không cần `MaNguon`).
+* Các báo cáo tiến độ hàng tuần sẽ được cập nhật liên tục trong thư mục `progress-report/`.

@@ -1,3 +1,0 @@
--- Chay mot lan tren database disan hien co
-ALTER TABLE SU_KIEN_VAN_HOA MODIFY MaDiSan INT NULL;
-ALTER TABLE SU_KIEN_VAN_HOA ADD COLUMN TrangThai VARCHAR(20) NOT NULL DEFAULT 'cong_bo' AFTER GhiChu;

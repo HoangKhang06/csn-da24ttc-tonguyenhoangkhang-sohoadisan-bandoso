@@ -10,6 +10,24 @@ if (empty($_SESSION['admin_id'])) {
     exit;
 }
 
+function adminFilterQuery(array $extra = []): string {
+    $params = [];
+    $kw = trim((string)($_REQUEST['keyword'] ?? ''));
+    $tf = (int)($_REQUEST['type_filter'] ?? 0);
+    $sf = trim((string)($_REQUEST['status_filter'] ?? ''));
+    if ($kw !== '') $params['keyword'] = $kw;
+    if ($tf > 0) $params['type_filter'] = $tf;
+    if ($sf !== '') $params['status_filter'] = $sf;
+    foreach ($extra as $k => $v) {
+        if ($v === null || $v === '') {
+            unset($params[$k]);
+        } else {
+            $params[$k] = $v;
+        }
+    }
+    return $params ? ('?' . http_build_query($params)) : '';
+}
+
 $msg = '';
 $err = '';
 
@@ -28,7 +46,17 @@ function handleHeritageImageUploads(PDO $pdo, int $heritageId, string $uploadDir
         return 0;
     }
 
-    $allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    $allowedTypes = [
+        'image/jpeg',
+        'image/jpg',
+        'image/pjpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+        'image/avif',
+        'image/bmp',
+        'image/x-ms-bmp',
+    ];
 
     // Kiểm tra xem di sản đã có ảnh đại diện chưa
     $hasCoverStmt = $pdo->prepare("SELECT COUNT(*) FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? AND LaAnhDaiDien = 1");
@@ -41,28 +69,39 @@ function handleHeritageImageUploads(PDO $pdo, int $heritageId, string $uploadDir
 
     $added = 0;
     foreach ($files['tmp_name'] as $i => $tmpName) {
-        if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        $errCode = $files['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+        if ($errCode === UPLOAD_ERR_NO_FILE) {
             continue;
         }
-        if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            continue;
+        if ($errCode !== UPLOAD_ERR_OK) {
+            $errMsg = match ($errCode) {
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Ảnh vượt quá dung lượng tối đa máy chủ cho phép.',
+                UPLOAD_ERR_PARTIAL => 'Ảnh tải lên bị gián đoạn, vui lòng thử lại.',
+                UPLOAD_ERR_NO_TMP_DIR => 'Máy chủ thiếu thư mục tạm để nhận ảnh.',
+                UPLOAD_ERR_CANT_WRITE => 'Máy chủ không có quyền ghi file tạm.',
+                default => 'Lỗi tải ảnh lên (mã lỗi: ' . $errCode . ').',
+            };
+            throw new RuntimeException($errMsg);
         }
         if (!is_uploaded_file($tmpName)) {
             continue;
         }
-        if (($files['size'][$i] ?? 0) > 5 * 1024 * 1024) {
-            continue;
+        if (($files['size'][$i] ?? 0) > 15 * 1024 * 1024) {
+            throw new RuntimeException('Ảnh "' . ($files['name'][$i] ?? '') . '" vượt quá 15 MB.');
         }
 
-        $mime = mime_content_type($tmpName);
+        $mime = function_exists('mime_content_type') ? mime_content_type($tmpName) : ($files['type'][$i] ?? '');
         if (!in_array($mime, $allowedTypes, true)) {
-            continue;
+            throw new RuntimeException('Định dạng ảnh "' . ($files['name'][$i] ?? '') . '" (' . $mime . ') chưa được hỗ trợ. Hãy chọn JPG, PNG, WEBP, GIF hoặc AVIF.');
         }
 
         $extension = match ($mime) {
-            'image/jpeg' => 'jpg',
+            'image/jpeg', 'image/jpg', 'image/pjpeg' => 'jpg',
             'image/png' => 'png',
             'image/webp' => 'webp',
+            'image/gif' => 'gif',
+            'image/avif' => 'avif',
+            'image/bmp', 'image/x-ms-bmp' => 'bmp',
             default => null
         };
         if (!$extension) {
@@ -72,7 +111,16 @@ function handleHeritageImageUploads(PDO $pdo, int $heritageId, string $uploadDir
         $fileName = 'disan_' . $heritageId . '_' . bin2hex(random_bytes(8)) . '.' . $extension;
         $target = $uploadDir . $fileName;
 
-        if (move_uploaded_file($tmpName, $target)) {
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0777, true);
+        }
+        if (!is_writable($uploadDir)) {
+            @chmod($uploadDir, 0777);
+        }
+        if (!move_uploaded_file($tmpName, $target)) {
+            throw new RuntimeException('Không thể lưu ảnh vào thư mục ' . $uploadUrl . ' (kiểm tra quyền ghi thư mục assets/images).');
+        }
+        if (true) {
             $desc = trim($descriptions[$i] ?? '');
             $isCover = 0;
 
@@ -105,6 +153,146 @@ function handleHeritageImageUploads(PDO $pdo, int $heritageId, string $uploadDir
     return $added;
 }
 
+function format_coord($val): string {
+    if ($val === null || $val === '') {
+        return '';
+    }
+    return rtrim(rtrim((string)$val, '0'), '.');
+}
+
+
+// =====================================
+// AJAX: QUẢN LÝ ẢNH TỨC THÌ (THÊM / XÓA / ĐỔI ẢNH ĐẠI DIỆN / CẬP NHẬT CHÚ THÍCH)
+// =====================================
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_image_action'] ?? '') !== '') {
+    header('Content-Type: application/json; charset=utf-8');
+    $ajaxAct = $_POST['ajax_image_action'];
+    $heritageId = (int)($_POST['heritage_id'] ?? 0);
+
+    try {
+        if ($heritageId <= 0) {
+            throw new RuntimeException('Vui lòng lưu thông tin cơ bản của di sản mới trước khi tải ảnh tức thì (hoặc bấm "Lưu và đóng" bên dưới).');
+        }
+
+        $chkSt = $pdo->prepare("SELECT COUNT(*) FROM DI_SAN_VAN_HOA WHERE MaDiSan = ?");
+        $chkSt->execute([$heritageId]);
+        if ((int)$chkSt->fetchColumn() === 0) {
+            throw new RuntimeException('Không tìm thấy hồ sơ di sản #' . $heritageId . '.');
+        }
+
+        $message = '';
+
+        if ($ajaxAct === 'upload') {
+            if (empty($_FILES['images']) || !is_array($_FILES['images']['name'])) {
+                throw new RuntimeException('Vui lòng chọn ít nhất 1 hình ảnh trước khi xác nhận.');
+            }
+            $newImageDescs = $_POST['new_image_desc'] ?? [];
+            $newCoverIdx = isset($_POST['new_cover_index']) && $_POST['new_cover_index'] !== ''
+                ? (int)$_POST['new_cover_index']
+                : null;
+            $addedCount = handleHeritageImageUploads($pdo, $heritageId, $uploadDir, $uploadUrl, $_FILES['images'], $newImageDescs, $newCoverIdx);
+            if ($addedCount <= 0) {
+                throw new RuntimeException('Không có ảnh hợp lệ nào được tải lên.');
+            }
+            $message = "Đã tải lên và lưu {$addedCount} hình ảnh thành công.";
+        } elseif ($ajaxAct === 'update_existing') {
+            $deleteImageIds = array_map('intval', $_POST['delete_image_ids'] ?? []);
+            $existingDescs = $_POST['existing_image_desc'] ?? [];
+            $coverImageId = (int)($_POST['cover_image_id'] ?? 0);
+
+            foreach ($existingDescs as $imgId => $imgDesc) {
+                $imgId = (int)$imgId;
+                if ($imgId > 0 && !in_array($imgId, $deleteImageIds, true)) {
+                    $pdo->prepare("UPDATE HINH_ANH_DI_SAN SET MoTaAnh = ? WHERE MaHinhAnh = ? AND MaDiSan = ?")
+                        ->execute([trim((string)$imgDesc), $imgId, $heritageId]);
+                }
+            }
+
+            if ($coverImageId > 0 && !in_array($coverImageId, $deleteImageIds, true)) {
+                $pdo->prepare("UPDATE HINH_ANH_DI_SAN SET LaAnhDaiDien = 0 WHERE MaDiSan = ?")->execute([$heritageId]);
+                $pdo->prepare("UPDATE HINH_ANH_DI_SAN SET LaAnhDaiDien = 1 WHERE MaHinhAnh = ? AND MaDiSan = ?")->execute([$coverImageId, $heritageId]);
+            }
+
+            $deletedCount = 0;
+            foreach ($deleteImageIds as $delImgId) {
+                if ($delImgId <= 0) continue;
+                $imgRowSt = $pdo->prepare("SELECT DuongDan FROM HINH_ANH_DI_SAN WHERE MaHinhAnh = ? AND MaDiSan = ?");
+                $imgRowSt->execute([$delImgId, $heritageId]);
+                $imgRow = $imgRowSt->fetch();
+                if ($imgRow) {
+                    $pdo->prepare("DELETE FROM HINH_ANH_DI_SAN WHERE MaHinhAnh = ? AND MaDiSan = ?")->execute([$delImgId, $heritageId]);
+                    $filePath = __DIR__ . '/' . $imgRow['DuongDan'];
+                    if (is_file($filePath)) {
+                        @unlink($filePath);
+                    }
+                    $deletedCount++;
+                }
+            }
+
+            // Đảm bảo vẫn có 1 ảnh đại diện nếu còn ảnh
+            $checkCover = $pdo->prepare("SELECT COUNT(*) FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? AND LaAnhDaiDien = 1");
+            $checkCover->execute([$heritageId]);
+            if ((int)$checkCover->fetchColumn() === 0) {
+                $firstImg = $pdo->prepare("SELECT MaHinhAnh FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? ORDER BY ThuTuHienThi ASC, MaHinhAnh ASC LIMIT 1");
+                $firstImg->execute([$heritageId]);
+                $firstId = (int)$firstImg->fetchColumn();
+                if ($firstId > 0) {
+                    $pdo->prepare("UPDATE HINH_ANH_DI_SAN SET LaAnhDaiDien = 1 WHERE MaHinhAnh = ?")->execute([$firstId]);
+                }
+            }
+
+            $message = $deletedCount > 0
+                ? "Đã xóa {$deletedCount} ảnh và cập nhật danh sách ảnh thành công."
+                : "Đã cập nhật chú thích và ảnh đại diện thành công.";
+        } elseif ($ajaxAct === 'delete_single') {
+            $delImgId = (int)($_POST['image_id'] ?? 0);
+            if ($delImgId <= 0) {
+                throw new RuntimeException('Mã hình ảnh không hợp lệ.');
+            }
+            $imgRowSt = $pdo->prepare("SELECT DuongDan FROM HINH_ANH_DI_SAN WHERE MaHinhAnh = ? AND MaDiSan = ?");
+            $imgRowSt->execute([$delImgId, $heritageId]);
+            $imgRow = $imgRowSt->fetch();
+            if ($imgRow) {
+                $pdo->prepare("DELETE FROM HINH_ANH_DI_SAN WHERE MaHinhAnh = ? AND MaDiSan = ?")->execute([$delImgId, $heritageId]);
+                $filePath = __DIR__ . '/' . $imgRow['DuongDan'];
+                if (is_file($filePath)) {
+                    @unlink($filePath);
+                }
+            }
+            $checkCover = $pdo->prepare("SELECT COUNT(*) FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? AND LaAnhDaiDien = 1");
+            $checkCover->execute([$heritageId]);
+            if ((int)$checkCover->fetchColumn() === 0) {
+                $firstImg = $pdo->prepare("SELECT MaHinhAnh FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? ORDER BY ThuTuHienThi ASC, MaHinhAnh ASC LIMIT 1");
+                $firstImg->execute([$heritageId]);
+                $firstId = (int)$firstImg->fetchColumn();
+                if ($firstId > 0) {
+                    $pdo->prepare("UPDATE HINH_ANH_DI_SAN SET LaAnhDaiDien = 1 WHERE MaHinhAnh = ?")->execute([$firstId]);
+                }
+            }
+            $message = 'Đã xóa hình ảnh thành công.';
+        } else {
+            throw new RuntimeException('Thao tác ảnh không hợp lệ.');
+        }
+
+        $imgStmt = $pdo->prepare("SELECT MaHinhAnh, DuongDan, MoTaAnh, LaAnhDaiDien FROM HINH_ANH_DI_SAN WHERE MaDiSan = ? ORDER BY LaAnhDaiDien DESC, ThuTuHienThi ASC, MaHinhAnh ASC");
+        $imgStmt->execute([$heritageId]);
+        $images = $imgStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        echo json_encode([
+            'ok' => true,
+            'message' => $message,
+            'images' => $images,
+        ], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(400);
+        echo json_encode([
+            'ok' => false,
+            'message' => $e->getMessage(),
+        ], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
@@ -126,11 +314,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $commune ?: null,
                 $type,
                 trim($_POST['address'] ?? ''),
-                trim($_POST['lat'] ?? '') ?: null,
-                trim($_POST['lng'] ?? '') ?: null,
+                (($latRaw = trim($_POST['lat'] ?? '')) !== '' ? rtrim(rtrim($latRaw, '0'), '.') : null),
+                (($lngRaw = trim($_POST['lng'] ?? '')) !== '' ? rtrim(rtrim($lngRaw, '0'), '.') : null),
                 trim($_POST['description'] ?? ''),
                 trim($_POST['hours'] ?? ''),
-                trim($_POST['status'] ?? 'nhap'),
+                (($_POST['status'] ?? 'an') === 'cong_bo' ? 'cong_bo' : 'an'),
                 $name
             ];
 
@@ -139,7 +327,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($isUpdate) {
                 $oldSt = $pdo->prepare("SELECT TrangThaiCho FROM DI_SAN_VAN_HOA WHERE MaDiSan = ?");
                 $oldSt->execute([$id]);
-                $prevStatus = $oldSt->fetchColumn();
+                $rawPrevStatus = $oldSt->fetchColumn();
+                $prevStatus = ($rawPrevStatus === false) ? false : ($rawPrevStatus === 'cong_bo' ? 'cong_bo' : 'an');
 
                 $sql = "
                     UPDATE DI_SAN_VAN_HOA
@@ -158,7 +347,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt = $pdo->prepare($sql);
                 $stmt->execute([...$data, $_SESSION['admin_id'], $id]);
 
-                $newStatus = trim($_POST['status'] ?? 'nhap');
+                $newStatus = (($_POST['status'] ?? 'an') === 'cong_bo' ? 'cong_bo' : 'an');
                 if ($prevStatus !== false && $prevStatus !== $newStatus) {
                     $logSt = $pdo->prepare("INSERT INTO LICH_SU_KIEM_DUYET (MaDiSan, MaTaiKhoan, TrangThaiTruoc, TrangThaiSau) VALUES (?, ?, ?, ?)");
                     $logSt->execute([$id, $_SESSION['admin_id'], $prevStatus, $newStatus]);
@@ -174,7 +363,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute([...$data, $_SESSION['admin_id']]);
                 $id = (int)$pdo->lastInsertId();
 
-                $newStatus = trim($_POST['status'] ?? 'nhap');
+                $newStatus = (($_POST['status'] ?? 'an') === 'cong_bo' ? 'cong_bo' : 'an');
                 $logSt = $pdo->prepare("INSERT INTO LICH_SU_KIEM_DUYET (MaDiSan, MaTaiKhoan, TrangThaiTruoc, TrangThaiSau) VALUES (?, ?, NULL, ?)");
                 $logSt->execute([$id, $_SESSION['admin_id'], $newStatus]);
             }
@@ -352,7 +541,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Giữ lại dữ liệu mới nhất nếu đang ở chế độ sửa
             if ($isUpdate) {
-                header('Location: admin.php?edit=' . $id . '&saved=1');
+                header('Location: admin.php' . adminFilterQuery(['edit' => $id, 'saved' => 1]));
                 exit;
             }
         }
@@ -436,7 +625,7 @@ if (isset($_GET['edit'])) {
     }
 }
 
-$types = $pdo->query("SELECT * FROM LOAI_DI_SAN ORDER BY TenLoai")->fetchAll();
+$types = $pdo->query("SELECT * FROM LOAI_DI_SAN ORDER BY TenLoai COLLATE utf8mb4_unicode_ci ASC")->fetchAll();
 $provinces = $pdo->query("SELECT * FROM TINH_THANH ORDER BY TenTinh")->fetchAll();
 $communes = $pdo->query("SELECT * FROM XA_PHUONG ORDER BY TenXaPhuong")->fetchAll();
 
@@ -462,12 +651,16 @@ $sql = "
     LEFT JOIN TINH_THANH t ON x.MaTinh = t.MaTinh
     WHERE d.TenDiSan COLLATE utf8mb4_unicode_ci LIKE ? COLLATE utf8mb4_unicode_ci
       AND (? = 0 OR d.MaLoai = ?)
-      AND (? = '' OR d.TrangThaiCho = ?)
-    ORDER BY d.MaDiSan DESC
+      AND (
+          ? = ''
+          OR (? = 'cong_bo' AND d.TrangThaiCho = 'cong_bo')
+          OR (? = 'an' AND d.TrangThaiCho IN ('an', 'nhap'))
+      )
+    ORDER BY d.TenDiSan COLLATE utf8mb4_unicode_ci ASC, d.MaDiSan ASC
 ";
 
 $stmt = $pdo->prepare($sql);
-$stmt->execute(['%' . $keyword . '%', $typeFilter, $typeFilter, $statusFilter, $statusFilter]);
+$stmt->execute(['%' . $keyword . '%', $typeFilter, $typeFilter, $statusFilter, $statusFilter, $statusFilter]);
 $rows = $stmt->fetchAll();
 
 
@@ -483,75 +676,230 @@ $unpublished = $count - $published;
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Quản trị di sản</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="assets/style.css?v=20261130admin4">
+    <link rel="stylesheet" href="assets/style.css?v=20261220orb">
     <style>
+        .admin-edit-modal {
+            border: none;
+            background: #ffffff;
+        }
+        .admin-page .admin-edit-modal > .card-header {
+            background: linear-gradient(135deg, #0f4c81 0%, #1b6ca8 100%) !important;
+            color: #ffffff !important;
+            border-bottom: none;
+            padding: 15px 22px;
+        }
+        .admin-page .admin-edit-modal > .card-header .btn-close-modal {
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff !important;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 999px;
+            padding: 5px 14px;
+            font-size: .84rem;
+            font-weight: 600;
+            transition: all .18s ease;
+        }
+        .admin-page .admin-edit-modal > .card-header .btn-close-modal:hover {
+            background: rgba(255, 255, 255, 0.28);
+            color: #ffffff !important;
+        }
+        .admin-edit-modal .card-body {
+            padding: 20px 22px 0;
+            background: #f4f8fc;
+        }
         .form-section-box {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 12px;
-            padding: 16px;
+            background: #ffffff;
+            border: 1px solid #dce7f2;
+            border-radius: 14px;
+            padding: 18px 20px;
+            box-shadow: 0 2px 10px rgba(15, 52, 86, 0.04);
         }
         .form-section-title {
-            font-size: .95rem;
+            font-size: .98rem;
             font-weight: 700;
-            color: #173c5c;
-            margin-bottom: 10px;
+            color: #124874;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #e6eef6;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
             gap: 8px;
         }
-        .existing-img-card {
-            background: #fff;
-            border: 1px solid #dce5ed;
+        .admin-edit-modal .form-label {
+            font-size: .84rem;
+            font-weight: 600;
+            color: #334e68;
+            margin-bottom: 5px;
+        }
+        .admin-edit-modal .form-control,
+        .admin-edit-modal .form-select {
+            border-color: #d3e0ec;
             border-radius: 10px;
+            font-size: .92rem;
+            padding: 8px 12px;
+            transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .admin-edit-modal .form-control:focus,
+        .admin-edit-modal .form-select:focus {
+            border-color: #1b6ca8;
+            box-shadow: 0 0 0 3px rgba(27, 108, 168, 0.14);
+        }
+        .existing-img-card {
+            background: #ffffff;
+            border: 1.5px solid #dce6f0;
+            border-radius: 12px;
             padding: 10px;
-            transition: opacity .2s, border-color .2s;
+            transition: all .2s ease;
+            position: relative;
+            box-shadow: 0 2px 6px rgba(16, 42, 67, 0.03);
+        }
+        .existing-img-card:hover {
+            border-color: #b4cde4;
+            box-shadow: 0 6px 16px rgba(16, 42, 67, 0.07);
+        }
+        .existing-img-thumb-wrap {
+            position: relative;
+            border-radius: 9px;
+            overflow: hidden;
+            margin-bottom: 9px;
+            background: #eef4fa;
+        }
+        .existing-img-thumb-wrap img {
+            width: 100%;
+            height: 145px;
+            object-fit: cover;
+            display: block;
+            transition: transform .25s ease, filter .2s ease;
+        }
+        .existing-img-card:hover .existing-img-thumb-wrap img {
+            transform: scale(1.02);
         }
         .existing-img-card.marked-delete {
-            opacity: .48;
-            border-color: #dc3545;
+            border-color: #ef4444;
             background: #fff5f5;
         }
+        .existing-img-card.marked-delete .existing-img-thumb-wrap img {
+            opacity: .42;
+            filter: grayscale(45%);
+        }
+        .img-card-actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-top: 2px;
+        }
+        .img-pill-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: .79rem;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            border: 1px solid #d5e2ee;
+            background: #f8fbff;
+            color: #334e68;
+            transition: all .16s ease;
+            margin: 0;
+        }
+        .img-pill-toggle:hover {
+            background: #eef5fc;
+            border-color: #b6cee4;
+        }
+        .img-pill-toggle input[type="radio"],
+        .img-pill-toggle input[type="checkbox"] {
+            margin: 0;
+            cursor: pointer;
+        }
+        .img-pill-cover:has(input:checked) {
+            background: #e6f2ff;
+            border-color: #1b6ca8;
+            color: #0f4c81;
+        }
+        .img-pill-delete {
+            color: #b91c1c;
+            border-color: #f3d1d1;
+            background: #fffafa;
+        }
+        .img-pill-delete:hover {
+            background: #fee2e2;
+            border-color: #fca5a5;
+        }
+        .img-pill-delete:has(input:checked) {
+            background: #dc2626;
+            border-color: #dc2626;
+            color: #ffffff;
+        }
+        .img-pill-delete:has(input:checked) input[type="checkbox"] {
+            accent-color: #ffffff;
+        }
         .repeater-row {
-            background: #fff;
-            border: 1px solid #dce5ed;
-            border-radius: 10px;
+            background: #f9fbfd;
+            border: 1px solid #dce6f0;
+            border-radius: 12px;
             padding: 12px;
+            transition: border-color .15s ease, background .15s ease;
+        }
+        .repeater-row:hover {
+            background: #ffffff;
+            border-color: #bdd3e7;
+        }
+        .admin-modal-footer {
+            position: sticky;
+            bottom: 0;
+            z-index: 3;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(8px);
+            border-top: 1px solid #dce7f2;
+            margin: 18px -22px 0;
+            padding: 14px 22px;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 10px;
+        }
+        .admin-modal-footer .btn {
+            border-radius: 10px;
+            font-weight: 600;
+            padding: 9px 20px;
         }
     </style>
 </head>
 <body class="admin-page">
 
-    <header class="admin-topbar-wrap">
-        <nav class="navbar navbar-dark admin-nav">
-            <div class="container-fluid px-3 px-lg-4">
-                <a class="navbar-brand d-flex align-items-center gap-2" href="admin.php">
-                    <span class="admin-brand-badge">DS</span>
-                    <span class="d-flex flex-column lh-sm">
-                        <strong class="admin-brand-title">Di sản Vĩnh Long</strong>
-                        <small class="admin-brand-sub">Hệ thống quản trị văn hóa số</small>
-                    </span>
-                </a>
-                <div class="admin-nav-actions">
-                    <span class="admin-user-pill">
-                        <span class="admin-status-dot"></span>
-                        <span><?= e($_SESSION['admin_name'] ?? 'Quản trị viên') ?></span>
-                    </span>
-                    <a class="btn admin-btn-ghost" href="admin_catalog.php">Quản lý danh mục</a>
-                    <a class="btn admin-btn-ghost" href="admin_events.php">Quản lý sự kiện</a>
-                    <a class="btn admin-btn-ghost" href="index.php">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                        <span>Xem website</span>
-                    </a>
-                    <a class="btn admin-btn-logout" href="admin_logout.php">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                        <span>Đăng xuất</span>
-                    </a>
-                </div>
-            </div>
-        </nav>
-    </header>
+    <header class="ds-admin-topbar">
+  <div class="ds-admin-top-left">
+    <button class="ds-icon-btn" type="button" id="adminMenuToggle" aria-label="Mở menu quản trị" aria-expanded="false">☰</button>
+    <a class="ds-admin-brand" href="admin.php"><span class="ds-floating-orb" aria-hidden="true"><span class="ds-orb-ring"></span><span class="ds-orb-core"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M12 24L32 12L52 24" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 23H47" stroke="#dbeafe" stroke-width="2.6" stroke-linecap="round"/><path d="M21 28V44M28.3 28V44M35.7 28V44M43 28V44" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/><path d="M15 44H49M12 50H52" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/></svg></span><span class="ds-orb-spark ds-orb-spark-1"></span><span class="ds-orb-spark ds-orb-spark-2"></span></span><span><strong>DI SẢN VĨNH LONG</strong><small>Không gian quản trị số</small></span></a>
+    <div class="ds-breadcrumb"><span>Trang chủ</span><b>/</b><strong>Quản lý di sản</strong></div>
+  </div>
+  <div class="ds-admin-top-actions">
+    <a class="ds-fav-home-btn" href="index.php" title="Quay về bản đồ trang chủ">
+        <span class="ds-fav-home-ico" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+        </span>
+        <span class="ds-fav-home-text">Trang chủ</span>
+      </a>
+  </div>
+</header>
+<div class="ds-admin-backdrop" id="adminMenuBackdrop"></div>
+<aside class="ds-admin-drawer" id="adminDrawer" aria-hidden="true">
+  <div class="ds-drawer-head"><div><strong>Không gian quản trị</strong><small>Các chức năng hệ thống</small></div><button type="button" class="ds-drawer-close" id="adminMenuClose" aria-label="Đóng menu">×</button></div>
+  <a class="ds-drawer-link active_main" href="admin.php"><span>▦</span><span><b>Quản lý di sản</b><small>Hồ sơ, hình ảnh và tư liệu</small></span></a>
+  <a class="ds-drawer-link " href="admin_catalog.php"><span>⌘</span><span><b>Quản lý danh mục</b><small>Loại hình và địa giới</small></span></a>
+  <a class="ds-drawer-link " href="admin_events.php"><span>▣</span><span><b>Sự kiện văn hóa</b><small>Thêm và cập nhật sự kiện</small></span></a>
+  <div class="ds-drawer-divider"></div>
+  <a class="ds-drawer-link" href="index.php"><span>◎</span><span><b>Xem website</b><small>Trở về bản đồ di sản công khai</small></span></a>
+  <div class="ds-drawer-account"><span class="ds-avatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16.5a4.5 4.5 0 0 1 7 0"/></svg></span><div><b><?= e($_SESSION['admin_name'] ?? 'Quản trị viên') ?></b><small>Đang đăng nhập</small></div></div>
+  <a class="ds-drawer-logout" href="admin_logout.php">↪　Đăng xuất</a>
+</aside>
+<script>
+(function(){const drawer=document.getElementById('adminDrawer'),backdrop=document.getElementById('adminMenuBackdrop'),toggle=document.getElementById('adminMenuToggle'),close=document.getElementById('adminMenuClose');function openMenu(){drawer.classList.add('is-open');backdrop.classList.add('is-visible');drawer.setAttribute('aria-hidden','false');toggle.setAttribute('aria-expanded','true')}function closeMenu(){drawer.classList.remove('is-open');backdrop.classList.remove('is-visible');drawer.setAttribute('aria-hidden','true');toggle.setAttribute('aria-expanded','false')}toggle?.addEventListener('click',openMenu);close?.addEventListener('click',closeMenu);backdrop?.addEventListener('click',closeMenu);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});const pb=document.getElementById('adminProfileToggle'),pop=document.getElementById('adminProfilePop');pb?.addEventListener('click',e=>{e.stopPropagation();pop.classList.toggle('show')});document.addEventListener('click',e=>{if(pop&&!pop.contains(e.target)&&e.target!==pb)pop.classList.remove('show')})})();
+</script>
 
     <main class="container py-4">
         <div class="admin-page-heading">
@@ -587,7 +935,7 @@ $unpublished = $count - $published;
             </div>
             <div class="col-md-4">
                 <div class="stat-card">
-                    Bản nháp/ẩn
+                    Ẩn
                     <div class="h2"><?= $unpublished ?></div>
                 </div>
             </div>
@@ -597,14 +945,19 @@ $unpublished = $count - $published;
         <?php if ($edit || isset($_GET['add'])): ?>
         <section class="card mb-4 admin-edit-modal">
             <div class="card-header fw-bold d-flex justify-content-between align-items-center">
-                <span><?= $edit ? 'Sửa hồ sơ di sản #' . (int)$edit['MaDiSan'] : 'Thêm di sản mới' ?></span>
-                <a class="btn btn-sm btn-light ms-auto" href="admin.php" aria-label="Đóng">Đóng ✕</a>
+                <span class="d-flex align-items-center gap-2">
+                    <span><?= $edit ? 'Sửa hồ sơ di sản #' . (int)$edit['MaDiSan'] : 'Thêm di sản mới' ?></span>
+                </span>
+                <a class="btn btn-sm btn-close-modal ms-auto js-keep-scroll" href="admin.php<?= e(adminFilterQuery()) ?>" aria-label="Đóng">Đóng ✕</a>
             </div>
 
             <div class="card-body">
                 <form method="post" enctype="multipart/form-data" class="row g-3">
                     <input type="hidden" name="action" value="save">
                     <input type="hidden" name="id" value="<?= e((string)($edit['MaDiSan'] ?? '')) ?>">
+                    <input type="hidden" name="keyword" value="<?= e((string)($_GET['keyword'] ?? '')) ?>">
+                    <input type="hidden" name="type_filter" value="<?= (int)($_GET['type_filter'] ?? 0) ?>">
+                    <input type="hidden" name="status_filter" value="<?= e((string)($_GET['status_filter'] ?? '')) ?>">
 
                     <!-- PHẦN 1: THÔNG TIN CƠ BẢN -->
                     <div class="col-12">
@@ -634,14 +987,14 @@ $unpublished = $count - $published;
                                     <label class="form-label">Trạng thái</label>
                                     <select name="status" class="form-select">
                                         <?php
+                                        $currentStatus = ($edit['TrangThaiCho'] ?? 'an') === 'cong_bo' ? 'cong_bo' : 'an';
                                         $statuses = [
-                                            'nhap' => 'Bản nháp',
                                             'cong_bo' => 'Công bố',
                                             'an' => 'Ẩn'
                                         ];
                                         ?>
                                         <?php foreach ($statuses as $key => $value): ?>
-                                            <option value="<?= $key ?>" <?= ($edit['TrangThaiCho'] ?? 'nhap') === $key ? 'selected' : '' ?>>
+                                            <option value="<?= $key ?>" <?= $currentStatus === $key ? 'selected' : '' ?>>
                                                 <?= $value ?>
                                             </option>
                                         <?php endforeach; ?>
@@ -675,17 +1028,16 @@ $unpublished = $count - $published;
                                 <div class="col-md-6">
                                     <label class="form-label">Địa chỉ cụ thể</label>
                                     <input name="address" class="form-control" value="<?= e($edit['DiaChi'] ?? '') ?>" placeholder="Ví dụ: Khu 1, đường Nguyễn Huệ...">
-                                    <div class="form-text">Ghi khu phố/ấp, tên đường hoặc vị trí cụ thể. Xã/phường và tỉnh/thành được chọn riêng ở phía trên.</div>
                                 </div>
 
                                 <div class="col-md-3">
                                     <label class="form-label">Vĩ độ</label>
-                                    <input name="lat" type="number" step="any" min="-90" max="90" class="form-control" value="<?= e((string)($edit['ViDo'] ?? '')) ?>">
+                                    <input name="lat" type="number" step="any" min="-90" max="90" class="form-control" value="<?= e(format_coord($edit['ViDo'] ?? '')) ?>">
                                 </div>
 
                                 <div class="col-md-3">
                                     <label class="form-label">Kinh độ</label>
-                                    <input name="lng" type="number" step="any" min="-180" max="180" class="form-control" value="<?= e((string)($edit['KinhDo'] ?? '')) ?>">
+                                    <input name="lng" type="number" step="any" min="-180" max="180" class="form-control" value="<?= e(format_coord($edit['KinhDo'] ?? '')) ?>">
                                 </div>
 
                                 <div class="col-md-6">
@@ -703,54 +1055,80 @@ $unpublished = $count - $published;
 
                     <!-- PHẦN 2: HÌNH ẢNH DI SẢN -->
                     <div class="col-12">
-                        <div class="form-section-box">
+                        <div class="form-section-box" id="heritageImageManager" data-heritage-id="<?= (int)($edit['MaDiSan'] ?? 0) ?>">
                             <div class="form-section-title">
                                 <span>2. Hình ảnh di sản</span>
-                                <small class="text-secondary fw-normal">Hỗ trợ JPG, PNG, WEBP (tối đa 5 MB/ảnh)</small>
+                                <small class="text-secondary fw-normal">Hỗ trợ JPG, PNG, WEBP, GIF, AVIF (tối đa 15 MB/ảnh)</small>
                             </div>
 
-                            <?php if (!empty($editImages)): ?>
-                                <div class="mb-3">
-                                    <div class="small fw-semibold text-secondary mb-2">Hình ảnh hiện có (chỉnh chú thích, chọn ảnh đại diện hoặc đánh dấu xóa rồi bấm Lưu):</div>
-                                    <div class="row g-2">
-                                        <?php foreach ($editImages as $img): ?>
-                                            <div class="col-md-4">
-                                                <div class="existing-img-card h-100" id="imgCard_<?= (int)$img['MaHinhAnh'] ?>">
-                                                    <img src="<?= e($img['DuongDan']) ?>" alt="" class="img-fluid rounded mb-2" style="width:100%;height:140px;object-fit:cover">
-                                                    <input type="text"
-                                                           name="existing_image_desc[<?= (int)$img['MaHinhAnh'] ?>]"
-                                                           class="form-control form-control-sm mb-2"
-                                                           value="<?= e($img['MoTaAnh'] ?? '') ?>"
-                                                           placeholder="Chú thích hình ảnh">
-                                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small">
-                                                        <label class="form-check-label d-flex align-items-center gap-1" style="cursor:pointer">
-                                                            <input type="radio"
-                                                                   name="cover_image_id"
-                                                                   value="<?= (int)$img['MaHinhAnh'] ?>"
-                                                                   class="form-check-input mt-0"
-                                                                   <?= !empty($img['LaAnhDaiDien']) ? 'checked' : '' ?>>
-                                                            <span>Ảnh đại diện</span>
-                                                        </label>
-                                                        <label class="form-check-label text-danger d-flex align-items-center gap-1" style="cursor:pointer">
-                                                            <input type="checkbox"
-                                                                   name="delete_image_ids[]"
-                                                                   value="<?= (int)$img['MaHinhAnh'] ?>"
-                                                                   class="form-check-input mt-0 toggle-delete-img"
-                                                                   data-card="imgCard_<?= (int)$img['MaHinhAnh'] ?>">
-                                                            <span>Xóa ảnh</span>
-                                                        </label>
-                                                    </div>
+                            <div id="imageAjaxAlert" class="alert py-2 px-3 small d-none mb-3" role="alert"></div>
+
+                            <!-- DANH SÁCH ẢNH HIỆN CÓ -->
+                            <div id="existingImagesWrapper" class="mb-3 <?= empty($editImages) ? 'd-none' : '' ?>">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                    <div class="small fw-semibold text-secondary">Hình ảnh hiện có (<span id="existingImagesCount"><?= count($editImages) ?></span>)</div>
+                                    <?php if (!empty($edit['MaDiSan'])): ?>
+                                    <button type="button" id="confirmExistingImagesBtn" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
+                                        ✓ Xác nhận
+                                    </button>
+                                    <?php endif; ?>
+                                </div>
+                                <div id="existingImagesGrid" class="row g-3">
+                                    <?php foreach ($editImages as $img): ?>
+                                        <div class="col-md-4 existing-img-col" data-img-id="<?= (int)$img['MaHinhAnh'] ?>">
+                                            <div class="existing-img-card h-100" id="imgCard_<?= (int)$img['MaHinhAnh'] ?>">
+                                                <div class="existing-img-thumb-wrap">
+                                                    <img src="<?= e($img['DuongDan']) ?>" alt="">
+                                                </div>
+                                                <input type="text"
+                                                       name="existing_image_desc[<?= (int)$img['MaHinhAnh'] ?>]"
+                                                       class="form-control form-control-sm mb-2 existing-desc-input"
+                                                       data-img-id="<?= (int)$img['MaHinhAnh'] ?>"
+                                                       value="<?= e($img['MoTaAnh'] ?? '') ?>"
+                                                       placeholder="Chú thích hình ảnh">
+                                                <div class="img-card-actions">
+                                                    <label class="img-pill-toggle img-pill-cover">
+                                                        <input type="radio"
+                                                               name="cover_image_id"
+                                                               value="<?= (int)$img['MaHinhAnh'] ?>"
+                                                               class="form-check-input"
+                                                               <?= !empty($img['LaAnhDaiDien']) ? 'checked' : '' ?>>
+                                                        <span>Ảnh đại diện</span>
+                                                    </label>
+                                                    <label class="img-pill-toggle img-pill-delete">
+                                                        <input type="checkbox"
+                                                               name="delete_image_ids[]"
+                                                               value="<?= (int)$img['MaHinhAnh'] ?>"
+                                                               class="form-check-input toggle-delete-img"
+                                                               data-card="imgCard_<?= (int)$img['MaHinhAnh'] ?>">
+                                                        <span>Chọn xóa</span>
+                                                    </label>
                                                 </div>
                                             </div>
-                                        <?php endforeach; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+
+                            <!-- CHỌN & XEM TRƯỚC ẢNH MỚI -->
+                            <div>
+                                <label class="form-label"><?= !empty($editImages) ? 'Thêm hình ảnh mới từ máy tính (chọn từ bất kỳ thư mục nào, có thể chọn nhiều ảnh)' : 'Chọn hình ảnh từ máy tính (chọn từ bất kỳ thư mục nào, có thể chọn nhiều ảnh)' ?></label>
+                                <input type="file" id="heritageImagesInput" name="images[]" class="form-control" accept="image/*" multiple>
+                                <div id="newImagesPreview" class="row g-2 mt-2"></div>
+
+                                <div id="newImagesActionBar" class="d-none mt-3 p-2 bg-white border rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                    <span class="small text-secondary" id="newImagesSelectedInfo">Đã chọn 0 ảnh mới</span>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" id="clearSelectedNewImagesBtn" class="btn btn-sm btn-outline-secondary">Hủy chọn</button>
+                                        <?php if (!empty($edit['MaDiSan'])): ?>
+                                        <button type="button" id="confirmUploadNewImagesBtn" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
+                                            ✓ Xác nhận
+                                        </button>
+                                        <?php else: ?>
+                                        <span class="small text-primary align-self-center fw-medium">Ảnh sẽ được lưu khi bấm "Lưu và đóng"</span>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
-                            <?php endif; ?>
-
-                            <div>
-                                <label class="form-label"><?= !empty($editImages) ? 'Thêm hình ảnh mới (có thể chọn nhiều ảnh cùng lúc)' : 'Chọn hình ảnh tải lên (có thể chọn nhiều ảnh)' ?></label>
-                                <input type="file" id="heritageImagesInput" name="images[]" class="form-control" accept=".jpg,.jpeg,.png,.webp" multiple>
-                                <div id="newImagesPreview" class="row g-2 mt-2"></div>
                             </div>
                         </div>
                     </div>
@@ -760,7 +1138,7 @@ $unpublished = $count - $published;
                         <div class="form-section-box">
                             <div class="form-section-title">
                                 <span>3. Nguồn tham khảo</span>
-                                <button type="button" class="btn btn-sm btn-outline-primary" id="addSourceRowBtn">+ Thêm dòng nguồn</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary" id="addSourceRowBtn">+ Thêm nguồn</button>
                             </div>
                             <div id="sourcesContainer" class="vstack gap-2">
                                 <?php
@@ -830,9 +1208,11 @@ $unpublished = $count - $published;
                     </div>
 
                     <!-- NÚT THAO TÁC -->
-                    <div class="col-12 d-flex gap-2">
-                        <button class="btn btn-primary px-4">Lưu toàn bộ hồ sơ</button>
-                        <a class="btn btn-outline-secondary" href="admin.php">Hủy / Đóng</a>
+                    <div class="col-12">
+                        <div class="admin-modal-footer">
+                            <a class="btn btn-outline-secondary js-keep-scroll" href="admin.php<?= e(adminFilterQuery()) ?>">Đóng</a>
+                            <button type="submit" class="btn btn-primary px-4 shadow-sm">Lưu và đóng</button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -870,8 +1250,7 @@ $unpublished = $count - $published;
                         <select name="status_filter" class="form-select">
                             <option value="">Tất cả trạng thái</option>
                             <option value="cong_bo" <?= $statusFilter === 'cong_bo' ? 'selected' : '' ?>>Công bố</option>
-                            <option value="nhap" <?= $statusFilter === 'nhap' ? 'selected' : '' ?>>Bản nháp</option>
-                            <option value="an" <?= $statusFilter === 'an' ? 'selected' : '' ?>>Ẩn</option>
+                            <option value="an" <?= in_array($statusFilter, ['an', 'nhap'], true) ? 'selected' : '' ?>>Ẩn</option>
                         </select>
                     </div>
                     <div class="col-lg-2 d-flex gap-2">
@@ -906,17 +1285,19 @@ $unpublished = $count - $published;
                                     <?php
                                     $stLabel = match ($r['TrangThaiCho']) {
                                         'cong_bo' => '<span class="badge bg-success">Công bố</span>',
-                                        'an' => '<span class="badge bg-secondary">Ẩn</span>',
-                                        default => '<span class="badge bg-warning text-dark">Bản nháp</span>'
+                                        default => '<span class="badge bg-secondary">Ẩn</span>'
                                     };
                                     echo $stLabel;
                                     ?>
                                 </td>
                                 <td>
-                                    <a class="btn btn-sm btn-outline-primary" href="?edit=<?= $r['MaDiSan'] ?>">Sửa</a>
-                                    <form method="post" class="d-inline" onsubmit="return confirm('Xóa hồ sơ này?')">
+                                    <a class="btn btn-sm btn-outline-primary js-keep-scroll" href="admin.php<?= e(adminFilterQuery(['edit' => (int)$r['MaDiSan']])) ?>">Sửa</a>
+                                    <form method="post" action="admin.php<?= e(adminFilterQuery()) ?>" class="d-inline js-keep-scroll-form" onsubmit="return confirm('Xóa hồ sơ này?')">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $r['MaDiSan'] ?>">
+                                        <input type="hidden" name="keyword" value="<?= e((string)($keyword ?? '')) ?>">
+                                        <input type="hidden" name="type_filter" value="<?= (int)($typeFilter ?? 0) ?>">
+                                        <input type="hidden" name="status_filter" value="<?= e((string)($statusFilter ?? '')) ?>">
                                         <button class="btn btn-sm btn-outline-danger">Xóa</button>
                                     </form>
                                 </td>
@@ -1014,39 +1395,261 @@ $unpublished = $count - $published;
         filterCommunes();
     }
 
-    // Đánh dấu card ảnh sắp xóa
-    document.querySelectorAll('.toggle-delete-img').forEach(cb => {
-        cb.addEventListener('change', () => {
-            const card = document.getElementById(cb.dataset.card);
-            if (card) card.classList.toggle('marked-delete', cb.checked);
-        });
-    });
+    // Quản lý hình ảnh trực tiếp (xem trước + nút Thêm ảnh / Xác nhận + Xóa tức thì)
+    (() => {
+        const manager = document.getElementById('heritageImageManager');
+        const heritageId = parseInt(manager?.dataset.heritageId || '0', 10);
+        const alertBox = document.getElementById('imageAjaxAlert');
+        const existingWrapper = document.getElementById('existingImagesWrapper');
+        const existingGrid = document.getElementById('existingImagesGrid');
+        const existingCountEl = document.getElementById('existingImagesCount');
+        const confirmExistingBtn = document.getElementById('confirmExistingImagesBtn');
 
-    // Xem trước các ảnh mới chọn + nhập chú thích từng ảnh
-    const imgInput = document.getElementById('heritageImagesInput');
-    const previewBox = document.getElementById('newImagesPreview');
-    if (imgInput && previewBox) {
-        imgInput.addEventListener('change', () => {
+        const imgInput = document.getElementById('heritageImagesInput');
+        const previewBox = document.getElementById('newImagesPreview');
+        const actionBar = document.getElementById('newImagesActionBar');
+        const selectedInfo = document.getElementById('newImagesSelectedInfo');
+        const clearSelectedBtn = document.getElementById('clearSelectedNewImagesBtn');
+        const confirmUploadBtn = document.getElementById('confirmUploadNewImagesBtn');
+
+        let selectedFiles = [];
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showImageAlert(message, isSuccess = true) {
+            if (!alertBox) return;
+            alertBox.textContent = message;
+            alertBox.className = 'alert py-2 px-3 small mb-3 ' + (isSuccess ? 'alert-success' : 'alert-danger');
+            alertBox.classList.remove('d-none');
+        }
+
+        function bindExistingCardEvents() {
+            document.querySelectorAll('.toggle-delete-img').forEach(cb => {
+                cb.onchange = () => {
+                    const card = document.getElementById(cb.dataset.card);
+                    if (card) card.classList.toggle('marked-delete', cb.checked);
+                };
+            });
+        }
+
+        function renderExistingImages(images) {
+            if (!existingGrid || !existingWrapper) return;
+            if (existingCountEl) existingCountEl.textContent = String(images.length);
+
+            if (images.length === 0) {
+                existingWrapper.classList.add('d-none');
+                existingGrid.innerHTML = '';
+                return;
+            }
+
+            existingWrapper.classList.remove('d-none');
+            existingGrid.innerHTML = images.map(img => {
+                const id = parseInt(img.MaHinhAnh, 10);
+                const checked = Number(img.LaAnhDaiDien) === 1 ? 'checked' : '';
+                return `
+                    <div class="col-md-4 existing-img-col" data-img-id="${id}">
+                        <div class="existing-img-card h-100" id="imgCard_${id}">
+                            <div class="existing-img-thumb-wrap">
+                                <img src="${escapeHtml(img.DuongDan)}" alt="">
+                            </div>
+                            <input type="text"
+                                   name="existing_image_desc[${id}]"
+                                   class="form-control form-control-sm mb-2 existing-desc-input"
+                                   data-img-id="${id}"
+                                   value="${escapeHtml(img.MoTaAnh || '')}"
+                                   placeholder="Chú thích hình ảnh">
+                            <div class="img-card-actions">
+                                <label class="img-pill-toggle img-pill-cover">
+                                    <input type="radio"
+                                           name="cover_image_id"
+                                           value="${id}"
+                                           class="form-check-input"
+                                           ${checked}>
+                                    <span>Ảnh đại diện</span>
+                                </label>
+                                <label class="img-pill-toggle img-pill-delete">
+                                    <input type="checkbox"
+                                           name="delete_image_ids[]"
+                                           value="${id}"
+                                           class="form-check-input toggle-delete-img"
+                                           data-card="imgCard_${id}">
+                                    <span>Chọn xóa</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            bindExistingCardEvents();
+        }
+
+        function syncFileInput() {
+            if (!imgInput) return;
+            const dt = new DataTransfer();
+            selectedFiles.forEach(f => dt.items.add(f));
+            imgInput.files = dt.files;
+        }
+
+        function renderNewImagesPreview() {
+            if (!previewBox) return;
             previewBox.innerHTML = '';
+
+            if (selectedFiles.length === 0) {
+                actionBar?.classList.add('d-none');
+                return;
+            }
+
+            actionBar?.classList.remove('d-none');
+            if (selectedInfo) {
+                selectedInfo.textContent = `Đã chọn ${selectedFiles.length} ảnh mới sẵn sàng tải lên`;
+            }
+
             const hasExistingCover = !!document.querySelector('input[name="cover_image_id"]:checked');
-            [...imgInput.files].forEach((file, idx) => {
+            selectedFiles.forEach((file, idx) => {
                 const col = document.createElement('div');
                 col.className = 'col-md-4';
                 const url = URL.createObjectURL(file);
                 col.innerHTML = `
                     <div class="existing-img-card h-100">
                         <img src="${url}" alt="" class="img-fluid rounded mb-2" style="width:100%;height:130px;object-fit:cover">
-                        <input type="text" name="new_image_desc[${idx}]" class="form-control form-control-sm mb-2" placeholder="Chú thích cho ảnh này">
-                        <label class="form-check-label small d-flex align-items-center gap-1" style="cursor:pointer">
-                            <input type="radio" name="new_cover_index" value="${idx}" class="form-check-input mt-0" ${!hasExistingCover && idx === 0 ? 'checked' : ''}>
-                            <span>Đặt làm ảnh đại diện</span>
-                        </label>
+                        <input type="text" name="new_image_desc[${idx}]" class="form-control form-control-sm mb-2 new-img-desc-input" data-idx="${idx}" placeholder="Chú thích cho ảnh này">
+                        <div class="d-flex justify-content-between align-items-center gap-2 small">
+                            <label class="form-check-label d-flex align-items-center gap-1" style="cursor:pointer">
+                                <input type="radio" name="new_cover_index" value="${idx}" class="form-check-input mt-0" ${!hasExistingCover && idx === 0 ? 'checked' : ''}>
+                                <span>Đặt làm ảnh đại diện</span>
+                            </label>
+                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 remove-pending-img-btn" data-idx="${idx}" title="Bỏ ảnh này">Xóa</button>
+                        </div>
                     </div>
                 `;
                 previewBox.appendChild(col);
             });
+
+            previewBox.querySelectorAll('.remove-pending-img-btn').forEach(btn => {
+                btn.onclick = () => {
+                    const rmIdx = parseInt(btn.dataset.idx || '-1', 10);
+                    if (rmIdx >= 0) {
+                        selectedFiles.splice(rmIdx, 1);
+                        syncFileInput();
+                        renderNewImagesPreview();
+                    }
+                };
+            });
+        }
+
+        if (imgInput) {
+            imgInput.addEventListener('change', () => {
+                selectedFiles = [...imgInput.files];
+                renderNewImagesPreview();
+            });
+        }
+
+        clearSelectedBtn?.addEventListener('click', () => {
+            selectedFiles = [];
+            syncFileInput();
+            renderNewImagesPreview();
         });
-    }
+
+        // Xác nhận tải ảnh mới lên ngay lập tức
+        confirmUploadBtn?.addEventListener('click', async () => {
+            if (!heritageId) return;
+            if (selectedFiles.length === 0) {
+                showImageAlert('Vui lòng chọn ít nhất 1 ảnh trước khi bấm Xác nhận.', false);
+                return;
+            }
+
+            const origText = confirmUploadBtn.innerHTML;
+            confirmUploadBtn.disabled = true;
+            confirmUploadBtn.textContent = 'Đang tải ảnh lên...';
+
+            const fd = new FormData();
+            fd.append('ajax_image_action', 'upload');
+            fd.append('heritage_id', String(heritageId));
+
+            selectedFiles.forEach((file, idx) => {
+                fd.append('images[]', file);
+                const descEl = previewBox?.querySelector(`.new-img-desc-input[data-idx="${idx}"]`);
+                fd.append(`new_image_desc[${idx}]`, descEl ? descEl.value : '');
+            });
+
+            const checkedNewCover = previewBox?.querySelector('input[name="new_cover_index"]:checked');
+            if (checkedNewCover) {
+                fd.append('new_cover_index', checkedNewCover.value);
+            }
+
+            try {
+                const res = await fetch('admin.php', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.message || 'Tải ảnh thất bại.');
+
+                selectedFiles = [];
+                syncFileInput();
+                renderNewImagesPreview();
+                renderExistingImages(data.images || []);
+                showImageAlert(data.message, true);
+            } catch (err) {
+                showImageAlert(err.message || 'Có lỗi xảy ra khi tải ảnh lên.', false);
+            } finally {
+                confirmUploadBtn.disabled = false;
+                confirmUploadBtn.innerHTML = origText;
+            }
+        });
+
+        // Xác nhận xóa các ảnh đã tích chọn / cập nhật chú thích & ảnh đại diện
+        confirmExistingBtn?.addEventListener('click', async () => {
+            if (!heritageId) return;
+            const checkedDeletes = [...document.querySelectorAll('.toggle-delete-img:checked')];
+            if (checkedDeletes.length > 0 && !confirm(`Xác nhận xóa ${checkedDeletes.length} ảnh đã chọn và cập nhật danh sách ảnh?`)) {
+                return;
+            }
+
+            const origText = confirmExistingBtn.innerHTML;
+            confirmExistingBtn.disabled = true;
+            confirmExistingBtn.textContent = 'Đang xử lý...';
+
+            const fd = new FormData();
+            fd.append('ajax_image_action', 'update_existing');
+            fd.append('heritage_id', String(heritageId));
+
+            document.querySelectorAll('.existing-desc-input').forEach(inp => {
+                const imgId = inp.dataset.imgId;
+                if (imgId) fd.append(`existing_image_desc[${imgId}]`, inp.value);
+            });
+
+            const coverRadio = document.querySelector('input[name="cover_image_id"]:checked');
+            if (coverRadio) {
+                fd.append('cover_image_id', coverRadio.value);
+            }
+
+            checkedDeletes.forEach(cb => {
+                fd.append('delete_image_ids[]', cb.value);
+            });
+
+            try {
+                const res = await fetch('admin.php', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.message || 'Không thể cập nhật danh sách ảnh.');
+
+                renderExistingImages(data.images || []);
+                showImageAlert(data.message, true);
+            } catch (err) {
+                showImageAlert(err.message || 'Có lỗi xảy ra khi cập nhật ảnh.', false);
+            } finally {
+                confirmExistingBtn.disabled = false;
+                confirmExistingBtn.innerHTML = origText;
+            }
+        });
+
+        bindExistingCardEvents();
+    })();
 
     // Thêm / xóa dòng Nguồn tham khảo
     const sourcesContainer = document.getElementById('sourcesContainer');
@@ -1097,6 +1700,51 @@ $unpublished = $count - $published;
             row.querySelectorAll('input').forEach(inp => inp.value = '');
         }
     });
+
+    // Giữ nguyên vị trí cuộn trang và từ khóa lọc nhanh khi bấm Sửa / Xóa / Lưu / Đóng
+    (() => {
+        const SCROLL_KEY = 'admin_heritage_scroll_y';
+        const KW_KEY = 'admin_heritage_quick_kw';
+
+        const savedY = sessionStorage.getItem(SCROLL_KEY);
+        if (savedY !== null) {
+            sessionStorage.removeItem(SCROLL_KEY);
+            const y = parseInt(savedY, 10);
+            if (!Number.isNaN(y) && y > 0) {
+                requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
+            }
+        }
+
+        const kwInput = document.querySelector('input[name="keyword"]');
+        const savedKw = sessionStorage.getItem(KW_KEY);
+        if (kwInput && savedKw !== null && !kwInput.value) {
+            kwInput.value = savedKw;
+            kwInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (savedKw !== null) {
+            sessionStorage.removeItem(KW_KEY);
+        }
+
+        function persistViewState() {
+            sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || window.pageYOffset || 0));
+            if (kwInput && kwInput.value.trim() !== '') {
+                sessionStorage.setItem(KW_KEY, kwInput.value);
+            }
+        }
+
+        document.addEventListener('click', (e) => {
+            if (e.target.closest('.js-keep-scroll')) {
+                persistViewState();
+            }
+        });
+
+        document.addEventListener('submit', (e) => {
+            const form = e.target.closest('.js-keep-scroll-form, .admin-edit-modal form');
+            if (form) {
+                persistViewState();
+            }
+        });
+    })();
     </script>
 </body>
 </html>

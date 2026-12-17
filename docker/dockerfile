@@ -1,0 +1,18 @@
+FROM php:8.2-apache
+
+# Cài đặt phần mở rộng kết nối MySQL (pdo_mysql và mysqli)
+RUN docker-php-ext-install pdo pdo_mysql mysqli
+
+# Bật hai module rewrite và headers của Apache
+RUN a2enmod rewrite headers
+
+# Trỏ thư mục gốc của trang web vào thư mục src/public
+# (Nếu dự án của bạn không có thư mục public mà đặt index.php ở src thì đổi thành /var/www/html/src)
+ENV APACHE_DOCUMENT_ROOT=/var/www/html/src/public
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
+
+# Cấp quyền ghi cho thư mục lưu ảnh tải lên
+RUN mkdir -p /var/www/html/src/public/uploads && chown -R www-data:www-data /var/www/html/src/public/uploads
+
+WORKDIR /var/www/html
