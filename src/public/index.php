@@ -156,7 +156,10 @@ function diSanLocationLabel(array $p): string {
 <title>Di sản Vĩnh Long | Khám phá bản đồ văn hóa</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="assets/style.css?v=20261220orb">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css?v=20261225font">
 </head>
 <body class="explorer-page gmaps-mode">
 
@@ -164,7 +167,6 @@ function diSanLocationLabel(array $p): string {
 <div class="gmaps-viewport" id="explore">
  <!-- Bản đồ nền toàn màn hình -->
  <div id="map"></div>
-
  <!-- Lớp phủ giao diện nổi phía trên bản đồ -->
  <div class="gmaps-overlay-top">
   <!-- Cụm bên trái: Thanh tìm kiếm kiểu Google Maps + Nút Bộ lọc + Chips loại hình -->
