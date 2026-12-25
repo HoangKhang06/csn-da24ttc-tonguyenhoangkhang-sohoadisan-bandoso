@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 
-$host = '127.0.0.1';
-$db = 'disan';
-$user = 'root';
-$pass = '';
+$host = getenv('DB_HOST') ?: '127.0.0.1';
+$db   = getenv('DB_NAME') ?: 'disan';
+$user = getenv('DB_USER') ?: 'root';
+$pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
 
 try {
     $pdo = new PDO(

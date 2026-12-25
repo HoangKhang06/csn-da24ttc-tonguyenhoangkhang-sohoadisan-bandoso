@@ -2,10 +2,15 @@ services:
   web:
     build:
       context: ..
-      dockerfile: docker/Dockerfile
+      dockerfile: docker/dockerfile
     container_name: disan-web
     ports:
       - "8088:80"
+    environment:
+      DB_HOST: db
+      DB_NAME: disan
+      DB_USER: root
+      DB_PASS: root
     volumes:
       - ..:/var/www/html
     depends_on:
@@ -16,6 +21,7 @@ services:
   db:
     image: mysql:8.0
     container_name: disan-db
+    command: --lower-case-table-names=1
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: disan
@@ -23,7 +29,6 @@ services:
       - "3307:3306"
     volumes:
       - disan_db_data:/var/lib/mysql
-      # Tự động nạp các tệp .sql trong thư mục setup ở lần chạy đầu
       - ../setup:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot"]

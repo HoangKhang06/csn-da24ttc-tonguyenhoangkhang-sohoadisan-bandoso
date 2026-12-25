@@ -1,4 +1,3 @@
-
 <?php
 session_start();
 if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -159,7 +158,61 @@ function diSanLocationLabel(array $p): string {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=20261225font">
+<link rel="stylesheet" href="assets/style.css?v=20261225gmap3">
+
+<style>
+.popup-actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-top: 10px !important;
+}
+.popup-actions .popup-btn-detail {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+}
+.popup-actions .popup-route-toggle,
+.popup-actions .popup-btn-start {
+  flex: 1 1 calc(50% - 4px) !important;
+  min-width: 0 !important;
+  padding: 7px 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+}
+.popup-actions .popup-btn-start {
+  border: 0 !important;
+  background: #1a73e8 !important;
+  color: #fff !important;
+}
+.popup-actions .popup-btn-start:hover {
+  background: #1558b0 !important;
+}
+</style>
 </head>
 <body class="explorer-page gmaps-mode">
 
@@ -167,6 +220,8 @@ function diSanLocationLabel(array $p): string {
 <div class="gmaps-viewport" id="explore">
  <!-- Bản đồ nền toàn màn hình -->
  <div id="map"></div>
+
+
  <!-- Lớp phủ giao diện nổi phía trên bản đồ -->
  <div class="gmaps-overlay-top">
   <!-- Cụm bên trái: Thanh tìm kiếm kiểu Google Maps + Nút Bộ lọc + Chips loại hình -->
@@ -426,14 +481,20 @@ function diSanLocationLabel(array $p): string {
   <span>☰ Danh sách di sản</span>
  </button>
 
+ <div id="navHud" class="nav-hud" aria-label="Điều khiển dẫn đường" style="display:none;">
+  <div class="nav-hud-info">
+    <strong id="navHudTitle">Dẫn đường trực tiếp</strong>
+    <span id="navHudMeta"></span>
+  </div>
+  <div class="nav-hud-actions">
+    <button type="button" id="btnNavStop" class="nav-hud-btn nav-hud-stop">■ Dừng</button>
+  </div>
+</div>
+
  <!-- Chú thích & thông báo chỉ đường nổi phía dưới bản đồ -->
  <div class="gmaps-bottom-bar">
+  
   <div id="mapFeedback" class="map-feedback gmaps-feedback-card" aria-live="polite"></div>
-  <div class="map-legend gmaps-legend-pill">
-   <span><i class="legend-dot"></i> Di sản</span>
-   <span><i class="legend-dot user-dot"></i> Vị trí GPS</span>
-   <span><i class="legend-dot selected-dot"></i> Đang chọn</span>
-  </div>
  </div>
 </div>
 
@@ -650,7 +711,7 @@ function popupHtml(p){
  const id=Number(p.MaDiSan);
  const isFav=favoriteIds.has(id);
  const locText=formatPlaceLocation(p);
- return `<div class="heritage-popup">${p.Anh?`<img src="${esc(p.Anh)}" alt="">`:''}<span>${esc(p.TenLoai)}</span><h3>${esc(p.TenDiSan)}</h3><p>${esc(locText)}</p><div class="popup-actions"><a class="popup-btn-detail" href="detail.php?id=${id}">Xem chi tiết</a><button type="button" class="popup-route-toggle" data-route-id="${id}" onclick="startRouteTo(${lat},${lng},${JSON.stringify(String(p.TenDiSan)).replace(/"/g,'&quot;')})">↗ Đường đi</button>${isLoggedIn?`<form method="post" action="favorite_action.php" class="js-favorite-form" data-id="${id}"><input type="hidden" name="csrf_token" value="${csrfToken}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="return" value="index.php"><button type="submit" class="btn-fav-toggle ${isFav?'is-favorited':''}" data-fav-btn="${id}" data-fav-mode="label" aria-pressed="${isFav?'true':'false'}">${isFav?'♥ Đã thích':'♡ Yêu thích'}</button></form>`:''}</div></div>`;
+ return `<div class="heritage-popup">${p.Anh?`<img src="${esc(p.Anh)}" alt="">`:''}<span>${esc(p.TenLoai)}</span><h3>${esc(p.TenDiSan)}</h3><p>${esc(locText)}</p><div class="popup-actions"><a class="popup-btn-detail" href="detail.php?id=${id}">Xem chi tiết</a><button type="button" class="popup-route-toggle" data-route-id="${id}" onclick="startRouteTo(${lat},${lng},${JSON.stringify(String(p.TenDiSan)).replace(/"/g,'&quot;')})">${(typeof routeLayer!=='undefined'&&routeLayer&&typeof selectedRouteTarget!=='undefined'&&selectedRouteTarget&&Math.abs(selectedRouteTarget.lat-Number(lat))<0.000001&&Math.abs(selectedRouteTarget.lng-Number(lng))<0.000001)?'× Xóa':'↗ Đường đi'}</button><button type="button" class="popup-btn-start" onclick="startNavigationFromPopup(${lat},${lng},${JSON.stringify(String(p.TenDiSan)).replace(/"/g,'&quot;')})">▶ Bắt đầu</button>${isLoggedIn?`<form method="post" action="favorite_action.php" class="js-favorite-form" data-id="${id}"><input type="hidden" name="csrf_token" value="${csrfToken}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="return" value="index.php"><button type="submit" class="btn-fav-toggle ${isFav?'is-favorited':''}" data-fav-btn="${id}" data-fav-mode="label" aria-pressed="${isFav?'true':'false'}">${isFav?'♥ Đã thích':'♡ Yêu thích'}</button></form>`:''}</div></div>`;
 }
 places.forEach(p=>{
  const lat=Number(p.ViDo), lng=Number(p.KinhDo);
@@ -698,7 +759,7 @@ async function startRouteTo(lat,lng,label){
  selectedRouteTarget={lat:targetLat,lng:targetLng,label:targetLabel};
  document.querySelectorAll('.popup-route-toggle').forEach(btn=>btn.textContent='↗ Đường đi');
  const activeButton=document.querySelector(`.popup-route-toggle[data-route-id="${[...places].find(p=>Number(p.ViDo)===targetLat && Number(p.KinhDo)===targetLng)?.MaDiSan || ''}"]`);
- if(activeButton) activeButton.textContent='× Xóa đường đi';
+ if(activeButton) activeButton.textContent='× Xóa';
  statusEl.textContent='Đang kết nối GPS để tìm đường...';
  try{
   const origin=currentPosition||await getCurrentGps();
@@ -970,6 +1031,155 @@ function filterCommunes(){
 }
 province.addEventListener('change',filterCommunes);filterCommunes();
 if(markers.size){const visible=[...markers.values()].filter(marker=>map.hasLayer(marker));if(visible.length){const group=L.featureGroup(visible);map.fitBounds(group.getBounds().pad(.12));}}
+
+/* === Chế độ dẫn đường trực tiếp kiểu Google Maps (Bắt đầu / Dừng) === */
+let navWatchId = null;
+let navUserDot = null;
+let navAccuracyCircle = null;
+let navStartedWithoutRoute = false;
+const btnNavStart = document.getElementById('btnNavStart');
+const btnNavStop = document.getElementById('btnNavStop');
+const navHudTitle = document.getElementById('navHudTitle');
+const navHudMeta = document.getElementById('navHudMeta');
+
+function calcDistKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function removeNavCircles() {
+  if (navAccuracyCircle && typeof map !== 'undefined') {
+    map.removeLayer(navAccuracyCircle);
+    navAccuracyCircle = null;
+  }
+  if (navUserDot && typeof map !== 'undefined') {
+    map.removeLayer(navUserDot);
+    navUserDot = null;
+  }
+}
+
+function stopLiveNavigation(msg = '') {
+  if (navWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(navWatchId);
+    navWatchId = null;
+  }
+  removeNavCircles();
+  const navHudEl = document.getElementById('navHud');
+  if (navHudEl) navHudEl.style.display = 'none';
+  if (navHudMeta) navHudMeta.textContent = msg;
+
+  if (navStartedWithoutRoute) {
+    navStartedWithoutRoute = false;
+    if (typeof clearRoute === 'function') {
+      clearRoute();
+    } else if (typeof routeLayer !== 'undefined' && routeLayer && typeof map !== 'undefined') {
+      map.removeLayer(routeLayer);
+      routeLayer = null;
+    }
+  } else if (typeof routeLayer !== 'undefined' && routeLayer && typeof map !== 'undefined' && routeLayer.getBounds) {
+    map.fitBounds(routeLayer.getBounds().pad(0.16));
+  }
+}
+
+function startLiveNavigation() {
+  if (!navigator.geolocation) {
+    if (navHudMeta) navHudMeta.textContent = 'Trình duyệt không hỗ trợ GPS.';
+    return;
+  }
+
+  const hasExistingRoute = (typeof routeLayer !== 'undefined' && routeLayer !== null);
+  navStartedWithoutRoute = !hasExistingRoute;
+
+  const navHudEl = document.getElementById('navHud');
+  if (navHudEl) navHudEl.style.display = 'flex';
+  if (btnNavStop) btnNavStop.style.display = 'inline-flex';
+  if (navHudTitle) {
+    navHudTitle.textContent = (typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget)
+      ? selectedRouteTarget.label
+      : 'Dẫn đường trực tiếp';
+  }
+  if (navHudMeta) navHudMeta.textContent = '';
+
+  navWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const acc = pos.coords.accuracy || 20;
+      const latlng = [lat, lng];
+      currentPosition = { lat, lng };
+
+      if (!navUserDot) {
+        navUserDot = L.circleMarker(latlng, {
+          radius: 9, color: '#ffffff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1
+        }).addTo(map).bindTooltip('Vị trí của bạn', { direction: 'top' });
+      } else {
+        navUserDot.setLatLng(latlng);
+      }
+
+      if (!navAccuracyCircle) {
+        navAccuracyCircle = L.circle(latlng, {
+          radius: acc, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.14
+        }).addTo(map);
+      } else {
+        navAccuracyCircle.setLatLng(latlng).setRadius(acc);
+      }
+
+      if (navStartedWithoutRoute && typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget && typeof routeLayer !== 'undefined' && !routeLayer) {
+        if (typeof startRouteTo === 'function') {
+          startRouteTo(selectedRouteTarget.lat, selectedRouteTarget.lng, selectedRouteTarget.label);
+        }
+      }
+
+      map.flyTo(latlng, Math.max(map.getZoom(), 17), { duration: 0.7 });
+
+      if (typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget) {
+        const dKm = calcDistKm(lat, lng, selectedRouteTarget.lat, selectedRouteTarget.lng);
+        const mins = Math.max(1, Math.round((dKm / 30) * 60));
+        if (dKm < 0.05) {
+          stopLiveNavigation('Bạn đã đến gần điểm di sản!');
+        } else if (navHudMeta) {
+          navHudMeta.textContent = `Còn khoảng ${dKm.toFixed(2)} km (~${mins} phút) • sai số ~${Math.round(acc)}m`;
+        }
+      }
+    },
+    () => stopLiveNavigation(''),
+    { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+  );
+}
+
+
+function startNavigationFromPopup(lat, lng, label) {
+  const targetLat = Number(lat), targetLng = Number(lng), targetLabel = String(label || 'Địa điểm đã chọn');
+  const alreadyRouted = (typeof routeLayer !== 'undefined' && routeLayer && typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget && Math.abs(selectedRouteTarget.lat - targetLat) < 0.000001 && Math.abs(selectedRouteTarget.lng - targetLng) < 0.000001);
+  if (!alreadyRouted && typeof startRouteTo === 'function') {
+    startRouteTo(targetLat, targetLng, targetLabel);
+  }
+  selectedRouteTarget = { lat: targetLat, lng: targetLng, label: targetLabel };
+  if (typeof map !== 'undefined') map.closePopup();
+  startLiveNavigation();
+}
+
+if (btnNavStart) btnNavStart.addEventListener('click', startLiveNavigation);
+if (btnNavStop) btnNavStop.addEventListener('click', () => stopLiveNavigation(''));
+
+if (typeof map !== 'undefined') {
+  map.on('popupopen', function() {
+    if (typeof routeLayer !== 'undefined' && routeLayer && typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget) {
+      const targetPlace = [...places].find(p => Math.abs(Number(p.ViDo) - selectedRouteTarget.lat) < 0.000001 && Math.abs(Number(p.KinhDo) - selectedRouteTarget.lng) < 0.000001);
+      if (targetPlace) {
+        const activeBtn = document.querySelector(`.popup-route-toggle[data-route-id="${targetPlace.MaDiSan}"]`);
+        if (activeBtn) activeBtn.textContent = '× Xóa';
+      }
+    }
+  });
+}
+
+
 </script>
 </body>
 </html>

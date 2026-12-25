@@ -1211,7 +1211,7 @@ $unpublished = $count - $published;
                     <div class="col-12">
                         <div class="admin-modal-footer">
                             <a class="btn btn-outline-secondary js-keep-scroll" href="admin.php<?= e(adminFilterQuery()) ?>">Đóng</a>
-                            <button type="submit" class="btn btn-primary px-4 shadow-sm">Lưu và đóng</button>
+                            <button type="submit" class="btn btn-primary px-4 shadow-sm">Lưu</button>
                         </div>
                     </div>
                 </form>

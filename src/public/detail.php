@@ -200,7 +200,7 @@ function detailTypeIcon(string $type): string {
 <title><?= e($p['TenDiSan']) ?> | Di sản Vĩnh Long</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="assets/style.css?v=20261220orb">
+<link rel="stylesheet" href="assets/style.css?v=20261225gmap">
 </head>
 <body class="detail-page ds-detail-v2">
 
@@ -461,12 +461,17 @@ function detailTypeIcon(string $type): string {
       </div>
      </div>
      <?php if ($p['ViDo'] !== null && $p['KinhDo'] !== null): ?>
-      <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" id="detailStartRoute">↗ Tìm đường đi</button>
+      <div class="d-flex align-items-center gap-2">
+       <button type="button" id="detailBtnNavStart" class="nav-hud-btn nav-hud-start">▶ Bắt đầu</button>
+       <button type="button" id="detailBtnNavStop" class="nav-hud-btn nav-hud-stop" style="display:none;">■ Dừng</button>
+      </div>
      <?php endif; ?>
     </div>
 
     <?php if ($p['ViDo'] !== null && $p['KinhDo'] !== null): ?>
      <div id="detailMap"></div>
+<span id="detailNavHudText" class="nav-hud-text" style="display:none;"></span>
+
      <div id="detailRouteStatus" aria-live="polite"></div>
      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top small text-secondary">
       <span>Tọa độ GPS: <strong><?= e(rtrim(rtrim((string)$p['ViDo'], '0'), '.')) ?>, <?= e(rtrim(rtrim((string)$p['KinhDo'], '0'), '.')) ?></strong></span>
@@ -876,6 +881,158 @@ document.getElementById('mediaModal')?.addEventListener('show.bs.modal',event=>{
  pubNavBackdrop?.addEventListener('click', () => setPublicNavOpen(false));
  document.addEventListener('keydown', e => { if (e.key === 'Escape') setPublicNavOpen(false); });
 })();
+
+/* === Chế độ dẫn đường trực tiếp GPS trên trang chi tiết === */
+let detailNavWatchId = null;
+let detailUserDot = null;
+let detailAccuracyCircle = null;
+const detailBtnStart = document.getElementById('detailBtnNavStart');
+const detailBtnStop = document.getElementById('detailBtnNavStop');
+const detailNavText = document.getElementById('detailNavHudText');
+
+function detailDistKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function stopDetailNavigation(msg = '') {
+  if (detailNavWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(detailNavWatchId);
+    detailNavWatchId = null;
+  }
+  if (detailAccuracyCircle && typeof detailMap !== 'undefined') {
+    detailMap.removeLayer(detailAccuracyCircle);
+    detailAccuracyCircle = null;
+  }
+  if (detailUserDot && typeof detailMap !== 'undefined') {
+    detailMap.removeLayer(detailUserDot);
+    detailUserDot = null;
+  }
+  if (detailBtnStart) detailBtnStart.style.display = 'inline-flex';
+  if (detailBtnStop) detailBtnStop.style.display = 'none';
+  if (detailNavText) detailNavText.textContent = msg;
+  if (typeof detailRoute !== 'undefined' && detailRoute && typeof detailMap !== 'undefined' && detailRoute.getBounds) {
+    detailMap.fitBounds(detailRoute.getBounds().pad(0.18));
+  }
+}
+
+function startDetailNavigation() {
+  if (!navigator.geolocation) {
+    if (detailNavText) detailNavText.textContent = 'Trình duyệt không hỗ trợ GPS.';
+    return;
+  }
+  if (detailBtnStart) detailBtnStart.style.display = 'none';
+  if (detailBtnStop) detailBtnStop.style.display = 'inline-flex';
+  if (detailNavText) detailNavText.textContent = 'Đang dò tín hiệu GPS...';
+
+  let routeDrawn = false;
+  detailNavWatchId = navigator.geolocation.watchPosition(
+    async (pos) => {
+      const uLat = pos.coords.latitude;
+      const uLng = pos.coords.longitude;
+      const acc = pos.coords.accuracy || 20;
+      const latlng = [uLat, uLng];
+
+      if (!detailUserDot) {
+        detailUserDot = L.circleMarker(latlng, {
+          radius: 9, color: '#ffffff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1
+        }).addTo(detailMap).bindTooltip('Vị trí của bạn', { direction: 'top' });
+      } else {
+        detailUserDot.setLatLng(latlng);
+      }
+
+      if (!detailAccuracyCircle) {
+        detailAccuracyCircle = L.circle(latlng, {
+          radius: acc, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.14
+        }).addTo(detailMap);
+      } else {
+        detailAccuracyCircle.setLatLng(latlng).setRadius(acc);
+      }
+
+      if (!routeDrawn && !detailRoute) {
+        routeDrawn = true;
+        try {
+          const url = `https://router.project-osrm.org/route/v1/driving/${uLng},${uLat};${lng},${lat}?overview=full&geometries=geojson`;
+          const res = await fetch(url);
+          const data = await res.json();
+          if (data.code === 'Ok' && data.routes?.length) {
+            detailRoute = L.geoJSON(data.routes[0].geometry, {
+              style: { color: '#1a73e8', weight: 6, opacity: 0.9 }
+            }).addTo(detailMap);
+          }
+        } catch (e) {}
+      }
+
+      detailMap.flyTo(latlng, Math.max(detailMap.getZoom(), 17), { duration: 0.7 });
+
+      const dKm = detailDistKm(uLat, uLng, lat, lng);
+      const mins = Math.max(1, Math.round((dKm / 30) * 60));
+      if (dKm < 0.05) {
+        stopDetailNavigation('Bạn đã đến điểm di sản!');
+      } else if (detailNavText) {
+        detailNavText.textContent = `Còn khoảng ${dKm.toFixed(2)} km (~${mins} phút) • sai số ~${Math.round(acc)}m`;
+      }
+    },
+    () => stopDetailNavigation('Không lấy được GPS. Hãy bật quyền vị trí.'),
+    { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+  );
+}
+
+async function autoLoadDefaultRoute() {
+  if (!navigator.geolocation || typeof detailMap === 'undefined' || typeof lat === 'undefined' || typeof lng === 'undefined') return;
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const uLat = pos.coords.latitude;
+      const uLng = pos.coords.longitude;
+      const acc = pos.coords.accuracy || 20;
+      const latlng = [uLat, uLng];
+
+      if (!detailUserDot) {
+        detailUserDot = L.circleMarker(latlng, {
+          radius: 9, color: '#ffffff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1
+        }).addTo(detailMap).bindTooltip('Vị trí của bạn', { direction: 'top' });
+      } else {
+        detailUserDot.setLatLng(latlng);
+      }
+
+      if (!detailAccuracyCircle) {
+        detailAccuracyCircle = L.circle(latlng, {
+          radius: acc, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.14
+        }).addTo(detailMap);
+      } else {
+        detailAccuracyCircle.setLatLng(latlng).setRadius(acc);
+      }
+
+      if (!detailRoute) {
+        try {
+          const url = `https://router.project-osrm.org/route/v1/driving/${uLng},${uLat};${lng},${lat}?overview=full&geometries=geojson`;
+          const res = await fetch(url);
+          const data = await res.json();
+          if (data.code === 'Ok' && data.routes?.length) {
+            detailRoute = L.geoJSON(data.routes[0].geometry, {
+              style: { color: '#1a73e8', weight: 6, opacity: 0.9 }
+            }).addTo(detailMap);
+            const group = L.featureGroup([detailRoute, L.marker([lat, lng]), L.marker(latlng)]);
+            detailMap.fitBounds(group.getBounds().pad(0.18));
+          }
+        } catch (e) {}
+      }
+    },
+    () => {},
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+  );
+}
+
+autoLoadDefaultRoute();
+
+if (detailBtnStart) detailBtnStart.addEventListener('click', startDetailNavigation);
+if (detailBtnStop) detailBtnStop.addEventListener('click', () => stopDetailNavigation(''));
+
 </script>
 </body>
 </html>
