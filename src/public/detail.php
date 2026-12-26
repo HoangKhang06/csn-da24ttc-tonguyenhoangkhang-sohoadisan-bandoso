@@ -395,12 +395,18 @@ function detailTypeIcon(string $type): string {
  <!-- Thanh điều hướng neo (Sticky Tabs) đồng bộ màu xanh thương hiệu -->
  <nav class="detail-tabs ds-detail-tabs" aria-label="Điều hướng nội dung chi tiết">
   <a href="#overviewSection" class="active">📖 Giới thiệu</a>
-  <a href="#mediaSection">🖼️ Thư viện ảnh &amp; video (<?= count($allImages) + count($videoDocs) ?>)</a>
-  <a href="#mapSection">🗺️ Bản đồ &amp; Chỉ đường</a>
+  <a href="#mediaSection">🖼️ Thư viện ảnh &amp; video </a>
+  <a href="#mapSection">🗺️ Bản đồ </a>
   <?php if ($eventRows): ?>
-   <a href="#eventsSection">📅 Sự kiện liên quan (<?= count($eventRows) ?>)</a>
+   <a href="#eventsSection">📅 Sự kiện </a>
   <?php endif; ?>
-  <a href="#documentsSection">📚 Tư liệu &amp; Nguồn</a>
+  <a href="#documentsSection">
+    📚 Tư liệu liên quan 
+</a>
+
+<a href="#sourcesSection">
+    🔗 Nguồn tham khảo 
+</a>
  </nav>
 
  <!-- Bố cục nội dung 2 cột cân đối: Cột trái 8 phần, Cột phải 4 phần dính (sticky) -->
@@ -415,9 +421,56 @@ function detailTypeIcon(string $type): string {
       <small class="text-secondary">Thông tin tổng quan lịch sử, kiến trúc và văn hóa</small>
      </div>
     </div>
-    <div class="ds-detail-prose">
-     <?= nl2br(e($p['MoTa'] ?: 'Thông tin giới thiệu chi tiết về di sản này đang được ban quản trị tiếp tục bổ sung và hoàn thiện.')) ?>
-    </div>
+    
+<div class="ds-detail-prose">
+<?php
+$introText = trim((string)($p['MoTa'] ?? ''));
+
+if ($introText === '') {
+    echo '<p class="ds-intro-paragraph">Thông tin giới thiệu chi tiết về di sản này đang được ban quản trị tiếp tục bổ sung và hoàn thiện.</p>';
+} else {
+    $lines = preg_split('/\R/u', $introText);
+    $paragraphLines = [];
+
+    // Xuất nội dung thành đoạn văn
+    $flushParagraph = static function () use (&$paragraphLines): void {
+        if (!$paragraphLines) return;
+
+        echo '<p class="ds-intro-paragraph">';
+        echo nl2br(e(implode("\n", $paragraphLines)));
+        echo '</p>';
+
+        $paragraphLines = [];
+    };
+
+    foreach ($lines as $line) {
+        $line = trim($line);
+
+        // Dòng trống kết thúc một đoạn văn
+        if ($line === '') {
+            $flushParagraph();
+            continue;
+        }
+
+        // Nhận diện tiêu đề: 1. Tổng quan, 2. Lịch sử...
+        if (preg_match('/^((?:\d{1,2}(?:\.\d{1,2})*|[IVXLCDM]{1,8}))[.)]\s+(.+)$/iu', $line, $matches)) {
+            $flushParagraph();
+
+            echo '<h3 class="ds-intro-subheading">';
+            echo '<span class="ds-intro-number">' . e($matches[1]) . '</span>';
+            echo '<span class="ds-intro-heading-text">' . e($matches[2]) . '</span>';
+            echo '</h3>';
+        } else {
+            $paragraphLines[] = $line;
+        }
+    }
+
+    // Xuất đoạn cuối cùng
+    $flushParagraph();
+}
+?>
+</div>
+
    </section>
 
    <!-- 2. Thư viện ảnh & video -->
@@ -794,18 +847,81 @@ document.getElementById('detailStartRoute')?.addEventListener('click',()=>{
 <?php endif; ?>
 
 <script>
+
+
 (() => {
- document.querySelectorAll('.detail-tabs a[href^="#"]').forEach(link => {
-  link.addEventListener('click', event => {
-   const target = document.querySelector(link.getAttribute('href'));
-   if (!target) return;
-   event.preventDefault();
-   target.scrollIntoView({behavior:'smooth', block:'start'});
-   history.replaceState(null, '', link.getAttribute('href'));
-   document.querySelectorAll('.detail-tabs a').forEach(a=>a.classList.toggle('active',a===link));
-  });
- });
+    const nav = document.querySelector('.ds-detail-tabs');
+    if (!nav) return;
+
+    const links = [...nav.querySelectorAll('a[href^="#"]')];
+
+    // Cập nhật trạng thái nút được chọn
+    function setActive(sectionId) {
+        links.forEach(link => {
+            const active = link.hash === `#${sectionId}`;
+
+            link.classList.toggle('active', active);
+
+            if (active) {
+                link.setAttribute('aria-current', 'location');
+            } else {
+                link.removeAttribute('aria-current');
+            }
+        });
+    }
+
+    // Xử lý thao tác nhấn nút
+    links.forEach(link => {
+        link.addEventListener('click', event => {
+            const sectionId = decodeURIComponent(
+                link.hash.slice(1)
+            );
+
+            const target = document.getElementById(sectionId);
+
+            if (!target) return;
+
+            event.preventDefault();
+
+            // Chỉ kích hoạt nút người dùng vừa nhấn
+            setActive(target.id);
+
+            // Xóa hiệu ứng cũ
+            document.querySelectorAll(
+                '.detail-panel.is-nav-target'
+            ).forEach(panel => {
+                panel.classList.remove('is-nav-target');
+            });
+
+            // Làm nổi bật nội dung đích
+            target.classList.remove('is-nav-target');
+            void target.offsetWidth;
+            target.classList.add('is-nav-target');
+
+            // Cuộn đến nội dung
+            const reduceMotion = window.matchMedia(
+                '(prefers-reduced-motion: reduce)'
+            ).matches;
+
+            target.scrollIntoView({
+                behavior: reduceMotion ? 'auto' : 'smooth',
+                block: 'start'
+            });
+
+            history.replaceState(null, '', link.hash);
+        });
+    });
+
+    // Khôi phục trạng thái khi mở trang có đường dẫn neo
+    const initialSectionId = decodeURIComponent(
+        window.location.hash.replace(/^#/, '')
+    );
+
+    if (links.some(link => link.hash === `#${initialSectionId}`)) {
+        setActive(initialSectionId);
+    }
 })();
+
 (() => {
  const track=document.getElementById('nearbyTrack');
  if(!track) return;

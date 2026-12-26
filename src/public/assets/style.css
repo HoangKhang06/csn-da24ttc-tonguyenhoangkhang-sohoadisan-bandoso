@@ -2386,7 +2386,6 @@ body.ds-detail-v2 {
 
 /* Cột thông tin bên phải */
 .ds-detail-sticky-aside {
-    position: sticky;
     top: 136px;
 }
 .ds-info-list {
@@ -4325,4 +4324,259 @@ body.auth-page:not(:has(.ds-project-footer)) {
     bottom: 14px;
     justify-content: space-between;
   }
+}
+
+/* ==========================================
+   ĐIỀU HƯỚNG TRANG CHI TIẾT DI SẢN
+   ========================================== */
+
+/* Các nút điều hướng */
+.detail-tabs a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    position: relative;
+
+    padding: 10px 15px;
+    border-radius: 11px;
+    border: 1px solid #e1eaf2;
+
+    background: #ffffff;
+    color: #45647e;
+
+    font-size: 0.88rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+
+    transition: all 0.22s ease;
+}
+
+/* Khi rê chuột */
+.detail-tabs a:hover {
+    color: #1769aa;
+    background: #edf6fd;
+    border-color: #b9d8f0;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(23, 105, 170, 0.10);
+}
+
+/* Tab đang được chọn */
+.detail-tabs a.active {
+    color: #ffffff !important;
+    background: linear-gradient(
+        135deg,
+        #2384c5,
+        #145b95
+    ) !important;
+
+    border-color: #1769aa;
+    font-weight: 800;
+
+    box-shadow: 0 5px 15px rgba(23, 105, 170, 0.24);
+    transform: translateY(-1px);
+}
+
+/* Mũi tên chỉ dẫn ở tab đang chọn */
+.detail-tabs a.active::after {
+    display: inline-block;
+    margin-left: 3px;
+    font-size: 15px;
+    font-weight: 900;
+}
+
+/* Khoảng cách khi cuộn đến nội dung */
+#overviewSection,
+#mediaSection,
+#mapSection,
+#eventsSection,
+#documentsSection {
+    scroll-margin-top: 145px;
+}
+
+/* Hiệu ứng làm nổi bật nội dung vừa được chuyển tới */
+.detail-panel.is-nav-target {
+    animation: detail-nav-highlight 1.8s ease-out;
+}
+
+@keyframes detail-nav-highlight {
+    0% {
+        border-color: #2384c5;
+        box-shadow:
+            0 0 0 5px rgba(35, 132, 197, 0.17),
+            0 10px 30px rgba(23, 105, 170, 0.14);
+    }
+
+    45% {
+        border-color: #65a9d6;
+        box-shadow:
+            0 0 0 3px rgba(35, 132, 197, 0.10),
+            0 8px 22px rgba(23, 105, 170, 0.10);
+    }
+
+    100% {
+        border-color: #e8edf2;
+        box-shadow: 0 4px 18px rgba(26, 54, 80, 0.04);
+    }
+}
+
+/* Tối ưu trên điện thoại */
+@media (max-width: 767px) {
+    .detail-tabs a {
+        padding: 9px 11px;
+        font-size: 0.79rem;
+    }
+
+    .detail-tabs a.active::after {
+        font-size: 13px;
+    }
+
+    #overviewSection,
+    #mediaSection,
+    #mapSection,
+    #eventsSection,
+    #documentsSection {
+        scroll-margin-top: 135px;
+    }
+}
+
+/* Tôn trọng cài đặt giảm chuyển động */
+@media (prefers-reduced-motion: reduce) {
+    .detail-tabs a {
+        transition: none !important;
+    }
+
+    .detail-panel.is-nav-target {
+        animation: none !important;
+        outline: 3px solid rgba(35, 132, 197, 0.3);
+        outline-offset: 2px;
+    }
+}
+
+/* Tách riêng vị trí Tư liệu và Nguồn */
+.ds-detail-v2 #documentsSection,
+.ds-detail-v2 #sourcesSection {
+    scroll-margin-top: 155px;
+}
+
+/* Làm nổi bật phần nội dung được điều hướng */
+.ds-detail-v2 .detail-panel.is-nav-target {
+    animation: ds-target-highlight 1.7s ease-out;
+}
+
+@keyframes ds-target-highlight {
+    0% {
+        border-color: #2384c5;
+        box-shadow: 0 0 0 4px rgba(35,132,197,.18);
+    }
+
+    50% {
+        border-color: #65a9d6;
+        box-shadow: 0 0 0 3px rgba(35,132,197,.10);
+    }
+
+    100% {
+        border-color: #e1e9f1;
+        box-shadow: 0 4px 20px rgba(23,62,94,.04);
+    }
+}
+
+@media (max-width: 767px) {
+    .ds-detail-v2 #documentsSection,
+    .ds-detail-v2 #sourcesSection {
+        scroll-margin-top: 135px;
+    }
+}
+
+/* =========================================
+   GIỚI THIỆU DI SẢN - TYPOGRAPHY
+========================================= */
+
+/* Nội dung tổng thể */
+.ds-detail-prose {
+    color: #465c70;
+    font-size: 1rem;
+    line-height: 1.9;
+}
+
+/* Tiêu đề từng phần */
+.ds-detail-prose .ds-intro-subheading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    margin: 28px 0 14px;
+    padding: 13px 16px;
+
+    background: linear-gradient(
+        100deg,
+        #edf6fd 0%,
+        #f7fbff 100%
+    );
+
+    border-left: 4px solid #2384c5;
+    border-radius: 0 12px 12px 0;
+
+    color: #174f79;
+    font-size: 1.12rem;
+    font-weight: 800;
+    line-height: 1.5;
+}
+
+/* Số thứ tự trong ô riêng */
+.ds-detail-prose .ds-intro-number {
+    flex-shrink: 0;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 34px;
+    height: 34px;
+    padding: 0 7px;
+
+    border-radius: 9px;
+    background: #d8ebfa;
+
+    color: #1769aa;
+    font-size: 0.88rem;
+    font-weight: 800;
+}
+
+/* Nội dung bên dưới tiêu đề */
+.ds-detail-prose .ds-intro-paragraph {
+    margin: 0 0 15px;
+    padding: 0 3px;
+
+    color: #4b5d70;
+    font-size: 0.98rem;
+    line-height: 1.95;
+    text-align: left;
+}
+
+/* Tiêu đề đầu tiên không cách quá xa phần đầu */
+.ds-detail-prose .ds-intro-subheading:first-child {
+    margin-top: 0;
+}
+
+/* Điện thoại */
+@media (max-width: 767px) {
+    .ds-detail-prose .ds-intro-subheading {
+        margin: 22px 0 12px;
+        padding: 11px 12px;
+        font-size: 1rem;
+        gap: 9px;
+    }
+
+    .ds-detail-prose .ds-intro-number {
+        min-width: 30px;
+        height: 30px;
+        font-size: 0.8rem;
+    }
+
+    .ds-detail-prose .ds-intro-paragraph {
+        font-size: 0.94rem;
+        line-height: 1.85;
+    }
 }
