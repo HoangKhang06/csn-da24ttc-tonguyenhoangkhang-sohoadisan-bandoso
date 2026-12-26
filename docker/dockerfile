@@ -16,3 +16,4 @@ RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.
 RUN mkdir -p /var/www/html/src/public/uploads && chown -R www-data:www-data /var/www/html/src/public/uploads
 
 WORKDIR /var/www/html
+RUN echo "upload_max_filesize=20M\npost_max_size=64M\nmax_file_uploads=20" > /usr/local/etc/php/conf.d/uploads.ini
