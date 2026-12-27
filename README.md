@@ -1,130 +1,205 @@
-# Nền tảng số hóa di sản văn hóa tích hợp bản đồ số (Di sản Vĩnh Long)
+# Nền tảng số hóa di sản văn hóa tích hợp bản đồ số – Di sản Vĩnh Long
 
-Đồ án Cơ sở ngành — Trường Đại học Trà Vinh.  
-Hệ thống web hỗ trợ số hóa, tra cứu, quản lý thông tin di sản văn hóa, sự kiện/lễ hội tại tỉnh Vĩnh Long và tích hợp bản đồ số trực quan (Leaflet/OpenStreetMap & định tuyến OSRM).
+> Đồ án Cơ sở ngành – Đại học Trà Vinh  
+> Hệ thống web hỗ trợ số hóa, tra cứu và quản lý thông tin di sản văn hóa, sự kiện/lễ hội tại tỉnh Vĩnh Long, tích hợp bản đồ số trực quan.
 
----
+## 1. Giới thiệu
 
-## 1. Thông tin tác giả & liên hệ
-* **Sinh viên thực hiện:** Tô Nguyễn Hoàng Khang
-* **MSSV:** 110124091
-* **Lớp:** DA24TTC
-* **Email:** khangto1710@gmail.com
-* **Số điện thoại:** (Điền số điện thoại của bạn vào đây)
-* **GitHub Repository:** `csn-da24ttc-tonguyenhoangkhang-sohoadisan-bandoso`
+**Di sản Vĩnh Long** là nền tảng web hỗ trợ lưu trữ, quản lý và giới thiệu thông tin về các di sản văn hóa, địa điểm và sự kiện/lễ hội trên địa bàn tỉnh Vĩnh Long. Hệ thống kết hợp bản đồ số để người dùng tra cứu vị trí, khám phá địa điểm và tham khảo tuyến đường ngay trên website.
 
----
+## 2. Thông tin đồ án
 
-## 2. Cấu trúc thư mục dự án
+| Nội dung | Thông tin |
+|---|---|
+| Sinh viên thực hiện | Tô Nguyễn Hoàng Khang |
+| MSSV | 110124091 |
+| Lớp | DA24TTC |
+| Trường | Đại học Trà Vinh |
+| Đồ án | Cơ sở ngành |
+| GitHub | `csn-da24ttc-tonguyenhoangkhang-sohoadisan-bandoso` |
+
+## 3. Chức năng chính
+
+### 3.1. Trang chủ và bản đồ số
+- Hiển thị các địa điểm di sản trên bản đồ Leaflet/OpenStreetMap.
+- Tìm kiếm di sản theo từ khóa và lọc theo loại hình.
+- Hiển thị thông tin địa điểm qua các dấu vị trí trên bản đồ.
+- Hỗ trợ định vị GPS và tìm các di sản ở gần vị trí người dùng theo khoảng cách Haversine.
+- Hỗ trợ truy cập trang chi tiết và danh sách di sản yêu thích.
+
+### 3.2. Trang chi tiết di sản
+- Hiển thị thông tin tổng quan, hình ảnh, video, tư liệu và nguồn tham khảo.
+- Có các liên kết điều hướng nhanh đến từng phần nội dung.
+- Hiển thị vị trí di sản trên bản đồ.
+- Hỗ trợ tham khảo tuyến đường ô tô từ vị trí GPS của người dùng đến di sản thông qua OSRM.
+- Gợi ý các di sản trong bán kính 5 km.
+
+### 3.3. Tài khoản và danh sách yêu thích
+- Đăng ký, đăng nhập và đăng xuất tài khoản người dùng.
+- Phân quyền truy cập giữa tài khoản quản trị và tài khoản người dùng.
+- Thêm hoặc xóa di sản khỏi danh sách yêu thích.
+- Xem danh sách các di sản đã lưu.
+
+### 3.4. Quản trị hệ thống
+- Thêm, sửa và xóa hồ sơ di sản.
+- Quản lý khu vực và loại hình di sản.
+- Quản lý hình ảnh, tư liệu và thông tin liên quan theo các chức năng được triển khai.
+- Quản lý sự kiện và lễ hội.
+- Theo dõi trạng thái công bố của hồ sơ di sản.
+
+## 4. Công nghệ sử dụng
+
+| Thành phần | Công nghệ |
+|---|---|
+| Backend | PHP 8.2 |
+| Cơ sở dữ liệu | MySQL 8.0 / 8.4 |
+| Web server | Apache |
+| Frontend | HTML, CSS, JavaScript |
+| Bản đồ số | Leaflet, OpenStreetMap |
+| Định tuyến | OSRM |
+| Môi trường triển khai | Docker Compose hoặc XAMPP |
+
+## 5. Cấu trúc thư mục
 
 ```text
 Di_san_Vinh_Long/
-├── README.md                          # Hướng dẫn cài đặt, thông tin đồ án và liên hệ
-├── compose.yaml                       # Cấu hình Docker Compose chạy nhanh ở thư mục gốc
-├── docker/                            # Tập tin triển khai ứng dụng bằng Docker
+├── README.md
+├── compose.yaml
+├── docker/
 │   ├── docker-compose.yml
 │   └── dockerfile
-├── setup/                             # Tập tin cài đặt CSDL và dữ liệu mẫu (.sql)
-│   ├── init.sql                       # Khởi tạo cấu trúc bảng chính
+├── setup/
+│   ├── init.sql
 │   ├── seed_124_xa_phuong_vinh_long.sql
-│   ├── migration_chu_ky_su_kien.sql
-│   ├── migration_dong_bo_csdl.sql
-│   ├── migration_mau_su_kien.sql
-│   ├── migration_su_kien_doc_lap.sql
-│   └── migration_tai_khoan_yeu_thich.sql
-├── src/                               # Mã nguồn chính của hệ thống
+│   └── migration_*.sql
+├── src/
 │   ├── app/
-│   │   ├── config.php                 # Cấu hình kết nối CSDL
-│   │   └── event_helpers.php          # Hàm xử lý sự kiện
-│   └── public/                        # Giao diện người dùng & quản trị (Web Root)
-│       ├── index.php                  # Trang chủ & bản đồ số
-│       ├── detail.php                 # Trang chi tiết di sản & chỉ đường
-│       ├── events.php                 # Trang sự kiện / lễ hội
-│       ├── favorites.php              # Danh sách di sản yêu thích
-│       ├── favorite_action.php        # Xử lý thêm/xóa yêu thích
-│       ├── login.php                  # Đăng nhập dùng chung (Admin & User)
-│       ├── register.php               # Đăng ký tài khoản người dùng
-│       ├── logout.php                 # Đăng xuất người dùng
-│       ├── admin.php                  # Trang quản trị hồ sơ di sản
-│       ├── admin_catalog.php          # Quản lý danh mục khu vực/loại hình
-│       ├── admin_events.php           # Quản lý sự kiện
-│       ├── admin_login.php / admin_logout.php
-│       ├── setup_admin.php            # Khởi tạo tài khoản quản trị lần đầu
-│       └── assets/                    # CSS và hình ảnh di sản (assets/images/)
-├── progress-report/                   # Báo cáo tiến độ hàng tuần (bắt buộc)
-└── thesis/                            # Tài liệu báo cáo đồ án (bắt buộc)
+│   │   ├── config.php
+│   │   └── event_helpers.php
+│   └── public/
+│       ├── index.php
+│       ├── detail.php
+│       ├── events.php
+│       ├── favorites.php
+│       ├── favorite_action.php
+│       ├── login.php
+│       ├── register.php
+│       ├── logout.php
+│       ├── admin.php
+│       ├── admin_catalog.php
+│       ├── admin_events.php
+│       ├── setup_admin.php
+│       └── assets/
+├── progress-report/
+└── thesis/
     ├── doc/
-    │   └── 110124091-bccsn-xdntshdsvhthbds-final.docx
     ├── pdf/
     ├── html/
-    ├── abs/                           # Slide thuyết trình, video demo
-    └── refs/                          # Tài liệu tham khảo
+    ├── abs/
+    └── refs/
 ```
 
----
+## 6. Cài đặt và chạy chương trình
 
-## 3. Công nghệ sử dụng
-* **Backend:** PHP 8.2
-* **Cơ sở dữ liệu:** MySQL 8.0 / 8.4 (Tên CSDL: `disan`)
-* **Web Server:** Apache (XAMPP hoặc Docker container)
-* **Frontend:** HTML, CSS (`src/public/assets/style.css`), JavaScript
-* **Bản đồ & định tuyến:** Leaflet, OpenStreetMap, OSRM
+### Cách 1: Sử dụng Docker Compose
 
----
+**Yêu cầu:** Docker Desktop đã được cài đặt và đang chạy.
 
-## 4. Chức năng đã hoàn thiện
-* **Trang chủ & Bản đồ số (`index.php`):**
-  * Tìm kiếm theo từ khóa, lọc theo loại hình di sản.
-  * Định vị GPS và tìm di sản gần theo bán kính Haversine *(GPS chỉ hoạt động khi người dùng cấp quyền trình duyệt và chạy trên `localhost` hoặc `HTTPS`)*.
-  * Bản đồ Leaflet/OpenStreetMap hiển thị marker có biểu tượng theo loại hình; khi chọn địa điểm, marker chuyển sang màu đỏ.
-  * Thanh tìm kiếm, bộ lọc, GPS, yêu thích và liên kết tài khoản nằm gọn trên cùng một thanh đầu trang.
-* **Trang chi tiết di sản (`detail.php`):**
-  * Thanh điều hướng nhanh đến các mục: **Tổng quan**, **Ảnh & video**, **Bản đồ & chỉ đường**, **Tư liệu** và **Nguồn tham khảo**.
-  * Tích hợp xem tuyến đường ô tô tham khảo ngay trên website từ vị trí GPS đến di sản bằng Leaflet và dịch vụ định tuyến OSRM (OpenStreetMap). *Cần kết nối Internet; dịch vụ OSRM công cộng có thể giới hạn lưu lượng hoặc tạm thời không phản hồi.*
-  * Thư viện ảnh/video thu gọn thành các mục **Tất cả**, **Ảnh**, **Video** (mở xem trong cửa sổ thư viện; video được nhận diện từ `TU_LIEU_DI_SAN.LoaiTuLieu` có chữ `video` hoặc đuôi `.mp4`, `.webm`, `.ogg`, liên kết ngoài mở ở tab mới).
-  * Gợi ý di sản trong bán kính **5 km** dưới dạng carousel (hiển thị 4 thẻ trên desktop, 2 thẻ trên tablet, 1 thẻ trên mobile).
-* **Tài khoản & Yêu thích:**
-  * Đăng nhập dùng chung tại `login.php` (hệ thống tự động phân quyền: tài khoản quản trị chuyển thẳng vào `admin.php`, tài khoản người dùng chuyển về `index.php`).
-  * Đăng ký tại `register.php`: chỉ chấp nhận email `@gmail.com`, mật khẩu tối thiểu 6 ký tự và ký tự đầu viết hoa.
-  * Lưu và quản lý danh sách di sản yêu thích (`favorites.php`, `favorite_action.php`).
-* **Trang quản trị (`admin.php`, `admin_catalog.php`, `admin_events.php`):**
-  * Thêm/sửa/xóa hồ sơ di sản, chọn khu vực/loại hình, trạng thái công bố và quản lý sự kiện/lễ hội.
+1. Tải hoặc clone repository về máy.
+2. Mở Terminal tại thư mục gốc dự án, nơi chứa `compose.yaml`.
+3. Khởi động hệ thống:
 
----
-
-## 5. Hướng dẫn cài đặt và chạy chương trình
-
-### Cách 1: Chạy bằng Docker (Khuyên dùng)
-1. Cài đặt và mở **Docker Desktop**.
-2. Mở Terminal tại thư mục gốc `Di_san_Vinh_Long/` (nơi có `compose.yaml`) và chạy:
    ```bash
    docker compose up -d --build
    ```
-   *(Hoặc chạy cấu hình trong thư mục `docker/`: `docker compose -f docker/docker-compose.yml up -d --build`)*
-3. Chờ container `db` khởi tạo xong — các file `.sql` trong thư mục `setup/` sẽ tự động được nạp vào CSDL `disan`.
-4. Truy cập trên trình duyệt:
-   * **Trang chủ:** `http://localhost:8080` *(hoặc `http://localhost:8088` nếu dùng `docker/docker-compose.yml`)*
-   * **Trang quản trị:** `http://localhost:8080/admin.php`
-   * **phpMyAdmin:** `http://localhost:8081` *(khi dùng `docker/docker-compose.yml`)*
-5. Dừng hệ thống:
-   ```bash
-   docker compose down
-   ```
 
-### Cách 2: Chạy bằng XAMPP (Windows)
-1. Copy thư mục `Di_san_Vinh_Long` vào `C:\xampp\htdocs\`.
-2. Mở **XAMPP Control Panel**, nhấn **Start** cho **Apache** và **MySQL**.
-3. Mở **phpMyAdmin** tại `http://localhost/phpmyadmin`:
-   * Tạo mới cơ sở dữ liệu tên **`disan`** (bảng mã `utf8mb4_unicode_ci`).
-   * Vào tab **Import**, nạp file `setup/init.sql` trước, sau đó nạp `setup/seed_124_xa_phuong_vinh_long.sql`.
-   * Với database đã có sẵn dữ liệu cũ, sao lưu (Export) trước rồi mới chạy các file `setup/migration_*.sql` tương ứng (không chạy lặp lại migration).
-4. Kiểm tra lại thông tin kết nối MySQL trong `src/app/config.php` (mặc định XAMPP: host `localhost`, user `root`, mật khẩu để trống).
-5. Truy cập trang web tại: `http://localhost/Di_san_Vinh_Long/src/public/`
+4. Chờ các container khởi động và cơ sở dữ liệu hoàn tất quá trình khởi tạo.
+5. Truy cập website:
+
+   - Trang chủ: `http://localhost:8080`
+   - Trang quản trị: `http://localhost:8080/admin.php`
+
+Nếu sử dụng cấu hình `docker/docker-compose.yml` thay vì `compose.yaml` ở thư mục gốc, chạy:
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+Theo cấu hình trong README hiện tại, website dùng cổng `8088` và phpMyAdmin dùng cổng `8081` khi chạy theo cấu hình này.
+
+Dừng hệ thống:
+
+```bash
+docker compose down
+```
+
+### Cách 2: Sử dụng XAMPP trên Windows
+
+**Yêu cầu:** XAMPP có Apache, PHP và MySQL.
+
+1. Đặt thư mục dự án vào `C:\xampp\htdocs\Di_san_Vinh_Long`.
+2. Mở XAMPP Control Panel và khởi động **Apache** cùng **MySQL**.
+3. Mở phpMyAdmin tại `http://localhost/phpmyadmin`.
+4. Tạo cơ sở dữ liệu tên `disan`, sử dụng bộ mã `utf8mb4_unicode_ci`.
+5. Import các tập tin SQL trong thư mục `setup/` theo thứ tự:
+   - `init.sql`
+   - `seed_124_xa_phuong_vinh_long.sql`
+   - Các tập tin migration tương ứng nếu cơ sở dữ liệu cần cập nhật.
+6. Kiểm tra thông tin kết nối trong `src/app/config.php`.
+7. Truy cập:
+
+   `http://localhost/Di_san_Vinh_Long/src/public/`
+
+> **Lưu ý:** Nếu cơ sở dữ liệu đã có dữ liệu, hãy sao lưu trước khi chạy migration. Không chạy lặp lại các migration nếu chưa kiểm tra nội dung và trạng thái cơ sở dữ liệu.
+
+## 7. Cơ sở dữ liệu và tài khoản quản trị
+
+- Tên cơ sở dữ liệu: `disan`.
+- Hệ quản trị cơ sở dữ liệu: MySQL.
+- Cấu trúc ban đầu được khởi tạo từ `setup/init.sql`.
+- Với Docker, các tập tin SQL khởi tạo chỉ được tự động nạp khi volume cơ sở dữ liệu được tạo mới.
+- Muốn tạo lại dữ liệu Docker từ đầu có thể dùng:
+
+  ```bash
+  docker compose down -v
+  docker compose up -d --build
+  ```
+
+  **Cảnh báo:** Lệnh `docker compose down -v` xóa volume, đồng nghĩa dữ liệu cơ sở dữ liệu đang lưu trong volume sẽ bị xóa.
+
+Nếu hệ thống chưa có tài khoản quản trị, có thể sử dụng trang khởi tạo quản trị theo cấu hình dự án:
+
+- XAMPP: `http://localhost/Di_san_Vinh_Long/src/public/setup_admin.php`
+- Docker: `http://localhost:8080/setup_admin.php`
+
+Sau khi tạo tài khoản quản trị thành công, nên xóa hoặc vô hiệu hóa `setup_admin.php` để tránh việc khởi tạo tài khoản ngoài ý muốn.
+
+## 8. Lưu ý khi sử dụng
+
+- GPS yêu cầu người dùng cấp quyền truy cập vị trí cho trình duyệt. Geolocation thường chỉ hoạt động trên `localhost` hoặc website sử dụng HTTPS.
+- Bản đồ nền OpenStreetMap và dịch vụ định tuyến OSRM cần kết nối Internet.
+- Dịch vụ OSRM công cộng có thể giới hạn lưu lượng hoặc tạm thời không phản hồi.
+- Không đưa mật khẩu, thông tin kết nối cơ sở dữ liệu hoặc tập tin `.env` chứa thông tin bí mật lên repository công khai.
+- Nên sao lưu cơ sở dữ liệu trước khi cập nhật cấu trúc hoặc dữ liệu.
+
+## 9. Tài liệu đồ án
+
+Các tài liệu phục vụ quá trình thực hiện và trình bày đồ án được sắp xếp trong thư mục `thesis/`:
+
+- `doc/`: Báo cáo đồ án.
+- `pdf/`: Báo cáo định dạng PDF.
+- `html/`: Tài liệu HTML (nếu có).
+- `abs/`: Tài liệu trình bày, slide và video demo.
+- `refs/`: Tài liệu tham khảo.
+
+Báo cáo tiến độ được lưu trong thư mục `progress-report/`.
+
+## 10. Tác giả
+
+**Tô Nguyễn Hoàng Khang**  
+Lớp: DA24TTC – Đại học Trà Vinh  
+Email: `khangto1710@gmail.com`
 
 ---
 
-## 6. Lưu ý về Database & Tài khoản quản trị
-* **Database:** MySQL chạy trong container `db`, tên CSDL là `disan`. Cấu trúc bảng được khởi tạo lần đầu từ `setup/init.sql`. MySQL chỉ tự chạy init khi volume dữ liệu còn mới; nếu muốn tạo lại database từ đầu (**sẽ xóa toàn bộ dữ liệu cũ**), dùng `docker compose down -v` rồi `docker compose up -d --build`.
-* **Khởi tạo tài khoản quản trị:** Khi bảng `TAI_KHOAN_QUAN_TRI` chưa có tài khoản, mở `http://localhost/Di_san_Vinh_Long/src/public/setup_admin.php` (hoặc `http://localhost:8080/setup_admin.php` với Docker) một lần để tạo tài khoản quản trị đầu tiên theo email đã cấu hình trong file. **Sau khi tạo xong, nên xóa ngay file `src/public/setup_admin.php`.**
-* **Không sử dụng** file `migration_nguon_hinh_anh.sql` (đã loại bỏ khỏi dự án vì cấu trúc ảnh không cần `MaNguon`).
-* Các báo cáo tiến độ hàng tuần sẽ được cập nhật liên tục trong thư mục `progress-report/`.
+*Đồ án được thực hiện với mục tiêu ứng dụng công nghệ web và bản đồ số vào việc số hóa, lưu trữ, tra cứu và quảng bá giá trị di sản văn hóa tại tỉnh Vĩnh Long.*
