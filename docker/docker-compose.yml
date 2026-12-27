@@ -13,6 +13,7 @@ services:
       DB_PASS: root
     volumes:
       - ..:/var/www/html
+      - ./uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
     depends_on:
       db:
         condition: service_healthy

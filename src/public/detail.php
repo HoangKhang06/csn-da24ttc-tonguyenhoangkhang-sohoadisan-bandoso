@@ -149,6 +149,13 @@ $videoDocs = array_values(array_filter($docRows, function($doc) {
     return str_contains($type, 'video') || preg_match('/\.(mp4|webm|ogg)(?:\?.*)?$/i', $url);
 }));
 
+// Video chỉ hiển thị trong thư viện Hình ảnh & Video, không lặp lại ở Tư liệu liên quan.
+$docRows = array_values(array_filter($docRows, function($doc) {
+    $type = strtolower((string)($doc['LoaiTuLieu'] ?? ''));
+    $url = strtolower((string)($doc['DuongDan'] ?? ''));
+    return !str_contains($type, 'video') && !preg_match('/\.(mp4|webm|ogg|mov|mkv)(?:\?.*)?$/i', $url);
+}));
+
 $isFavorited = false;
 if (!empty($_SESSION['user_id'])) {
     try {

@@ -212,6 +212,28 @@ function diSanLocationLabel(array $p): string {
 .popup-actions .popup-btn-start:hover {
   background: #1558b0 !important;
 }
+
+/* Nút GPS nằm trong bản đồ, ngay phía trên nút + / - */
+.gmaps-map-locate-wrap {
+  position: absolute;
+  right: 10px;
+  bottom: 100px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gmaps-map-locate-wrap .gmaps-circle-icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  box-shadow: 0 1px 5px rgba(0,0,0,.35);
+}
 </style>
 </head>
 <body class="explorer-page gmaps-mode">
@@ -220,6 +242,23 @@ function diSanLocationLabel(array $p): string {
 <div class="gmaps-viewport" id="explore">
  <!-- Bản đồ nền toàn màn hình -->
  <div id="map"></div>
+
+ <!-- Nút định vị đặt ngay phía trên cụm phóng to/thu nhỏ của Leaflet -->
+ <div class="gmaps-map-locate-wrap">
+   <button type="button" id="publicLocateQuick" class="gmaps-circle-icon-btn is-gps-unavailable" title="Chưa xác định vị trí" aria-label="Chưa xác định vị trí" data-gps="unavailable">
+    <!-- Chưa lấy được GPS: vòng nét đứt có gạch chéo -->
+    <svg class="gps-state-icon gps-unavailable-icon" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+     <circle cx="16" cy="16" r="11.5" stroke="currentColor" stroke-width="2.5" stroke-dasharray="4.2 4.2" opacity=".8"/>
+     <path d="M10 10L22 22" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>
+    <!-- Đã lấy được GPS: biểu tượng định vị -->
+    <svg class="gps-state-icon gps-available-icon" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="display:none">
+     <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="2.2"/>
+     <path d="M22.5 8.5L18.5 18.5L8.5 22.5L12.5 12.5L22.5 8.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+     <circle cx="16" cy="16" r="2" fill="currentColor"/>
+    </svg>
+   </button>
+ </div>
 
 
  <!-- Lớp phủ giao diện nổi phía trên bản đồ -->
@@ -313,9 +352,7 @@ function diSanLocationLabel(array $p): string {
    <?php if (!empty($_SESSION['user_id'])): ?>
     <a class="gmaps-circle-icon-btn" id="navFavLink" href="favorites.php" title="Di sản yêu thích" aria-label="Di sản yêu thích">♡</a>
    <?php endif; ?>
-   <button type="button" id="publicLocateQuick" class="gmaps-circle-icon-btn" title="Vị trí của tôi" aria-label="Vị trí của tôi">
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="8" stroke-opacity="0.35"/></svg>
-   </button>
+
    <button type="button" id="locateMe" class="visually-hidden" tabindex="-1" aria-hidden="true"></button>
 
    <!-- Giữ nguyên menu Quản trị viên / Tài khoản -->
@@ -746,25 +783,54 @@ function clearRoute(showMessage=true){
 }
 function getCurrentGps(){
  return new Promise((resolve,reject)=>{
-  if(!navigator.geolocation){reject(new Error('Thiết bị hoặc trình duyệt chưa hỗ trợ GPS. Vui lòng bật dịch vụ vị trí.'));return;}
-  navigator.geolocation.getCurrentPosition(pos=>resolve({lat:pos.coords.latitude,lng:pos.coords.longitude}),err=>reject(new Error(err.code===1?'Bạn chưa cấp quyền GPS. Vui lòng bật/kết nối vị trí và cho phép website truy cập GPS rồi thử lại.':'Chưa lấy được GPS. Vui lòng bật dịch vụ vị trí, kiểm tra kết nối và thử lại trên localhost hoặc HTTPS.')),{enableHighAccuracy:true,timeout:15000,maximumAge:15000});
+  if(!navigator.geolocation){
+   const e=new Error('Trình duyệt không hỗ trợ định vị. Vui lòng dùng trình duyệt hỗ trợ GPS.');
+   e.code=0; reject(e); return;
+  }
+  navigator.geolocation.getCurrentPosition(
+   pos=>resolve({lat:pos.coords.latitude,lng:pos.coords.longitude}),
+   err=>{
+    let message='Chưa lấy được vị trí hiện tại. Hãy kiểm tra dịch vụ vị trí của thiết bị và thử lại.';
+    if(err.code===1) message='Website chưa được cấp quyền vị trí. Hãy cho phép quyền vị trí trong trình duyệt.';
+    else if(err.code===2) message='Thiết bị hiện chưa xác định được vị trí. Hãy bật dịch vụ vị trí/GPS rồi thử lại.';
+    else if(err.code===3) message='Thiết bị mất quá nhiều thời gian để xác định vị trí. Hãy thử lại hoặc bấm nút vị trí trước khi chỉ đường.';
+    const e=new Error(message); e.code=err.code; reject(e);
+   },
+   {enableHighAccuracy:false,timeout:30000,maximumAge:60000}
+  );
  });
 }
 async function startRouteTo(lat,lng,label){
  const targetLat=Number(lat), targetLng=Number(lng), targetLabel=String(label||'Địa điểm đã chọn');
  if(routeLayer && selectedRouteTarget && Math.abs(selectedRouteTarget.lat-targetLat)<0.000001 && Math.abs(selectedRouteTarget.lng-targetLng)<0.000001){
   clearRoute();
-  return;
+  return false;
+ }
+ // Ưu tiên tọa độ GPS đã được nút vị trí xác định trước đó.
+ // Nếu chưa có tọa độ trong phiên hiện tại thì mới yêu cầu trình duyệt lấy GPS.
+ statusEl.textContent='Đang kiểm tra vị trí GPS để tìm đường...';
+ let origin;
+ try{
+  origin=currentPosition || await getCurrentGps();
+  currentPosition=origin;
+  setGpsButtonState(true);
+ }catch(err){
+  // Không xóa trạng thái/vị trí đã có chỉ vì một lần lấy GPS mới bị timeout.
+  if(err.code===1 || err.code===2 || err.code===3) {
+   if(err.code===1) setGpsButtonState(false);
+  }
+  selectedRouteTarget=null;
+  document.querySelectorAll('.popup-route-toggle').forEach(btn=>btn.textContent='↗ Đường đi');
+  statusEl.textContent=(err.message||'Bạn cần bật GPS và cho phép website truy cập vị trí để sử dụng chức năng chỉ đường.')+' Bản đồ và các chức năng xem di sản vẫn sử dụng bình thường.';
+  return false;
  }
  selectedRouteTarget={lat:targetLat,lng:targetLng,label:targetLabel};
  document.querySelectorAll('.popup-route-toggle').forEach(btn=>btn.textContent='↗ Đường đi');
  const activeButton=document.querySelector(`.popup-route-toggle[data-route-id="${[...places].find(p=>Number(p.ViDo)===targetLat && Number(p.KinhDo)===targetLng)?.MaDiSan || ''}"]`);
  if(activeButton) activeButton.textContent='× Xóa';
- statusEl.textContent='Đang kết nối GPS để tìm đường...';
+ statusEl.textContent='Đã xác định GPS. Đang tìm đường...';
  try{
-  const origin=currentPosition||await getCurrentGps();
-  currentPosition=origin;
-  const url=`https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${lng},${lat}?overview=full&geometries=geojson&steps=true`;
+  const url=`https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${targetLng},${targetLat}?overview=full&geometries=geojson&steps=true`;
   const response=await fetch(url);
   if(!response.ok) throw new Error('Dịch vụ tìm đường hiện không phản hồi. Vui lòng thử lại sau.');
   const data=await response.json();
@@ -782,8 +848,16 @@ async function startRouteTo(lat,lng,label){
   const km=(route.distance/1000).toFixed(1);
   const mins=Math.max(1,Math.round(route.duration/60));
   const steps=(route.legs||[]).flatMap(leg=>leg.steps||[]).filter(s=>s.maneuver&&s.maneuver.type!=='arrive').slice(0,8).map(s=>s.name||'Tiếp tục di chuyển');
-  statusEl.innerHTML=`<strong>Tuyến đến ${esc(label)}</strong><br>Quãng đường khoảng ${km} km · Thời gian ước tính ${mins} phút <details><summary>Xem các chặng đường</summary><ol>${steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></details><small>Tuyến đường ô tô tham khảo từ OpenStreetMap/OSRM.</small>`;
- }catch(err){statusEl.textContent=err.message||'Không thể tạo tuyến đường.';}
+  statusEl.innerHTML=`<strong>Tuyến đến ${esc(targetLabel)}</strong><br>Quãng đường khoảng ${km} km · Thời gian ước tính ${mins} phút <details><summary>Xem các chặng đường</summary><ol>${steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></details><small>Tuyến đường ô tô tham khảo từ OpenStreetMap/OSRM.</small>`;
+  return true;
+ }catch(err){
+  if(routeLayer){map.removeLayer(routeLayer);routeLayer=null;}
+  if(routeStartMarker){map.removeLayer(routeStartMarker);routeStartMarker=null;}
+  selectedRouteTarget=null;
+  document.querySelectorAll('.popup-route-toggle').forEach(btn=>btn.textContent='↗ Đường đi');
+  statusEl.textContent=err.message||'Không thể tạo tuyến đường.';
+  return false;
+ }
 }
 window.startRouteTo=startRouteTo;
 // Gợi ý & phóng to di sản trên bản đồ khi tìm ở thanh tìm kiếm bên trên (tách biệt hoàn toàn với lọc trong khung danh sách)
@@ -895,14 +969,37 @@ function setOrigin(lat,lng,label){
  userMarker.openPopup();
  if(nearbyCircle)map.removeLayer(nearbyCircle);
 }
+// Chỉ cập nhật giao diện nút GPS; không thay đổi luồng định vị hiện có.
+const publicLocateQuick = document.getElementById('publicLocateQuick');
+function setGpsButtonState(available){
+ const unavailableIcon = publicLocateQuick?.querySelector('.gps-unavailable-icon');
+ const availableIcon = publicLocateQuick?.querySelector('.gps-available-icon');
+ if(!publicLocateQuick) return;
+ publicLocateQuick.dataset.gps = available ? 'available' : 'unavailable';
+ publicLocateQuick.classList.toggle('is-gps-available', available);
+ publicLocateQuick.classList.toggle('is-gps-unavailable', !available);
+ if(unavailableIcon) unavailableIcon.style.display = available ? 'none' : 'block';
+ if(availableIcon) availableIcon.style.display = available ? 'block' : 'none';
+ const label = available ? 'Đã xác định vị trí GPS' : 'Chưa xác định vị trí';
+ publicLocateQuick.title = label;
+ publicLocateQuick.setAttribute('aria-label', label);
+}
+// Nếu trình duyệt đã cấp quyền từ trước, cập nhật đúng biểu tượng ngay khi mở trang.
+if(navigator.permissions?.query){
+ navigator.permissions.query({name:'geolocation'}).then(permission=>{
+  setGpsButtonState(permission.state === 'granted');
+  permission.addEventListener?.('change',()=>setGpsButtonState(permission.state === 'granted'));
+ }).catch(()=>{});
+}
 document.getElementById('locateMe').addEventListener('click',()=>{
  if(!navigator.geolocation){statusEl.textContent='Trình duyệt không hỗ trợ định vị GPS.';return;}
  statusEl.textContent='Đang xác định vị trí hiện tại...';
  navigator.geolocation.getCurrentPosition(pos=>{
   currentPosition={lat:pos.coords.latitude,lng:pos.coords.longitude};
+  setGpsButtonState(true);
   setOrigin(currentPosition.lat,currentPosition.lng,'Vị trí hiện tại của bạn');
   statusEl.textContent='Đã xác định vị trí hiện tại.';
- },err=>{statusEl.textContent='Không lấy được GPS. Hãy cho phép trình duyệt truy cập vị trí và dùng localhost hoặc HTTPS.';},{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
+ },err=>{setGpsButtonState(false);statusEl.textContent='Không lấy được GPS. Hãy cho phép trình duyệt truy cập vị trí và dùng localhost hoặc HTTPS.';},{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
 });
 function haversine(a,b){
  const R=6371000, rad=x=>x*Math.PI/180;
@@ -1153,11 +1250,12 @@ function startLiveNavigation() {
 }
 
 
-function startNavigationFromPopup(lat, lng, label) {
+async function startNavigationFromPopup(lat, lng, label) {
   const targetLat = Number(lat), targetLng = Number(lng), targetLabel = String(label || 'Địa điểm đã chọn');
   const alreadyRouted = (typeof routeLayer !== 'undefined' && routeLayer && typeof selectedRouteTarget !== 'undefined' && selectedRouteTarget && Math.abs(selectedRouteTarget.lat - targetLat) < 0.000001 && Math.abs(selectedRouteTarget.lng - targetLng) < 0.000001);
-  if (!alreadyRouted && typeof startRouteTo === 'function') {
-    startRouteTo(targetLat, targetLng, targetLabel);
+  if (!alreadyRouted) {
+    const routeCreated = await startRouteTo(targetLat, targetLng, targetLabel);
+    if (!routeCreated) return;
   }
   selectedRouteTarget = { lat: targetLat, lng: targetLng, label: targetLabel };
   if (typeof map !== 'undefined') map.closePopup();
